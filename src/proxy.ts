@@ -19,6 +19,7 @@ const PROTECTED = [
   "/deposit",
   "/withdraw",
   "/trade",
+  "/trading",
   "/history",
   "/rewards",
   "/alerts",

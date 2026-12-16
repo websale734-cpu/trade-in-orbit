@@ -9,6 +9,7 @@ import { adminButton, adminInput } from "@/components/admin/styles";
 import { ADMIN_LABELS } from "@/server/ledger";
 import { cn } from "@/lib/utils";
 import { adjustUserBalance, correctUserAdjustment, decideKyc, setUserRole, setUserStatus } from "../../actions";
+import { SimTradingSection } from "./sim-trading-section";
 
 export const metadata = { title: "User" };
 
@@ -122,7 +123,7 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
   // ---- Balances: per coin across real accounts, valued in USD where a price is known.
   const prices = new Map<string, number>([["USD", 1]]);
   for (const t of snapshot?.tickers ?? []) if (!prices.has(t.symbol)) prices.set(t.symbol, t.priceUsd);
-  const realAccounts = u.accounts.filter((a) => a.type !== "DEMO");
+  const realAccounts = u.accounts.filter((a) => a.type !== "DEMO" && a.type !== "SIMULATED");
   const demoAccounts = u.accounts.filter((a) => a.type === "DEMO");
   const coins = new Map<string, { total: number; byAccount: { name: string; balance: number }[] }>();
   for (const a of realAccounts)
@@ -183,6 +184,7 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
       correctsEntryId: typeof meta.correctsEntryId === "string" ? meta.correctsEntryId : null,
       correctedById: correctedBy.get(e.id) ?? null,
       demo: mine.some((p) => p.ledgerAccount.account?.type === "DEMO"),
+      simulated: mine.some((p) => p.ledgerAccount.account?.type === "SIMULATED"),
       accounts: [...new Set(mine.map((p) => p.ledgerAccount.account!.name))],
       changes: [...net.entries()].filter(([, v]) => v !== 0),
     };
@@ -218,6 +220,7 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
     "inline-flex h-9 items-center rounded-lg border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-strong";
   const jump = [
     ["#balances", "Balances"],
+    ...(can(admin, "trading.view") ? [["#trading", "Simulated trading"]] : []),
     ["#details", "Account & KYC"],
     ["#history", "History"],
     ...(showInternal ? [["#audit", "Adjustment log"]] : []),
@@ -468,6 +471,14 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
         </section>
       </div>
 
+      {can(admin, "trading.view") && (
+        <SimTradingSection
+          userId={u.id}
+          canAdjust={can(admin, "trading.adjust")}
+          canManage={can(admin, "trading.manage")}
+        />
+      )}
+
       <div id="details" className="grid scroll-mt-6 gap-6 lg:grid-cols-2">
         <Section title="Account details">
           <Fields
@@ -615,6 +626,7 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
                         <span className="ml-2 font-mono text-xs font-normal text-muted">{e.type}</span>
                       )}
                       {e.demo && <span className="ml-2 text-xs font-normal text-warn">demo</span>}
+                      {e.simulated && <span className="ml-2 text-xs font-normal text-warn">simulated</span>}
                     </p>
                     <p className="break-words text-muted">{e.description}</p>
                     <p className="mt-0.5 text-xs text-subtle">

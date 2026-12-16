@@ -70,7 +70,7 @@ export async function prepareWithdrawal(input: WithdrawalInput) {
   const network = networks.length === 1 ? networks[0] : networks.find((n) => n.id === input.networkId);
   if (!network) throw new LedgerError("Choose a network.", "INVALID");
   const account = await db.account.findFirst({
-    where: { id: input.accountId, userId: user.id, type: { not: "DEMO" } },
+    where: { id: input.accountId, userId: user.id, type: { notIn: ["DEMO", "SIMULATED"] } },
   });
   if (!account) throw new LedgerError("Account not found.", "NOT_FOUND");
 

@@ -46,7 +46,7 @@ async function balancesAt(userId: string, before: Date) {
     FROM postings p
     JOIN ledger_accounts la ON la.id = p.ledger_account_id
     JOIN accounts a ON a.id = la.account_id
-    WHERE a.user_id = ${userId} AND a.type <> 'DEMO' AND p.created_at < ${before}
+    WHERE a.user_id = ${userId} AND a.type NOT IN ('DEMO', 'SIMULATED') AND p.created_at < ${before}
     GROUP BY p.asset_code ORDER BY p.asset_code`;
   return rows.filter((r) => Number(r.total) !== 0);
 }
@@ -71,7 +71,7 @@ export async function userEntries(
       ...(where.customerView
         ? { OR: [{ idempotencyKey: null }, { NOT: { idempotencyKey: { startsWith: "withdrawal-reject:" } } }] }
         : {}),
-      postings: { some: { ledgerAccount: { account: { userId, type: { not: "DEMO" } } } } },
+      postings: { some: { ledgerAccount: { account: { userId, type: { notIn: ["DEMO", "SIMULATED"] } } } } },
     },
     orderBy: { createdAt: "desc" },
     take,
@@ -79,7 +79,7 @@ export async function userEntries(
     include: { postings: { include: { ledgerAccount: { select: { account: { select: { userId: true, type: true, name: true } } } } } } },
   });
   return entries.map((e) => {
-    const mine = e.postings.filter((p) => p.ledgerAccount.account?.userId === userId && p.ledgerAccount.account.type !== "DEMO");
+    const mine = e.postings.filter((p) => p.ledgerAccount.account?.userId === userId && !["DEMO", "SIMULATED"].includes(p.ledgerAccount.account.type));
     const net = new Map<string, number>();
     // Internal transfers net to zero across the user's accounts; report the amount moved instead.
     for (const p of mine)

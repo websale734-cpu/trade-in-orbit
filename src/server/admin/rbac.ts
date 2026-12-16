@@ -9,9 +9,10 @@ import type { Prisma, Role, User } from "@/generated/prisma/client";
  * Admin role-based access control.
  *
  * Roles (least to most privileged):
- *   SUPPORT     - look up users and transactions
+ *   SUPPORT     - look up users and transactions (incl. simulated trading activity)
  *   COMPLIANCE  - + KYC review, deposit/withdrawal queues, suspensions, audit log
- *   ADMIN       - + settings, coins, content, testimonials, balance adjustments
+ *   ADMIN       - + settings, coins, content, testimonials, balance adjustments,
+ *                 simulated-trading configuration and simulated balance adjustments
  *   SUPER_ADMIN - + manage staff roles
  *
  * Staff must have two-factor authentication enabled to enter the admin area.
@@ -31,6 +32,10 @@ export const PERMISSIONS = {
   "settings.manage": ["ADMIN", "SUPER_ADMIN"],
   "content.manage": ["ADMIN", "SUPER_ADMIN"],
   "roles.manage": ["SUPER_ADMIN"],
+  // Simulated trading terminal (Admin -> Trading).
+  "trading.view": ["SUPPORT", "COMPLIANCE", "ADMIN", "SUPER_ADMIN"],
+  "trading.manage": ["ADMIN", "SUPER_ADMIN"],
+  "trading.adjust": ["ADMIN", "SUPER_ADMIN"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

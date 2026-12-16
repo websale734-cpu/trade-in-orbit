@@ -47,7 +47,7 @@ export async function ensureDefaultAccount(userId: string) {
 /** Real (non-demo) accounts. The demo account lives only on the Trade page. */
 export function listAccounts(userId: string) {
   return db.account.findMany({
-    where: { userId, archivedAt: null, type: { not: "DEMO" } },
+    where: { userId, archivedAt: null, type: { notIn: ["DEMO", "SIMULATED"] } },
     orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
     // Crypto only: the legacy USD cash asset is never shown.
     include: {
@@ -167,10 +167,15 @@ export async function transferBetweenAccounts(input: {
   const [from, to, asset] = await Promise.all([
     // Demo accounts are excluded, so virtual funds can never move into a real account.
     db.account.findFirst({
-      where: { id: input.fromAccountId, userId: input.userId, archivedAt: null, type: { not: "DEMO" } },
+      where: {
+        id: input.fromAccountId,
+        userId: input.userId,
+        archivedAt: null,
+        type: { notIn: ["DEMO", "SIMULATED"] },
+      },
     }),
     db.account.findFirst({
-      where: { id: input.toAccountId, userId: input.userId, archivedAt: null, type: { not: "DEMO" } },
+      where: { id: input.toAccountId, userId: input.userId, archivedAt: null, type: { notIn: ["DEMO", "SIMULATED"] } },
     }),
     db.asset.findFirst({ where: { code: input.assetCode, enabled: true, type: "CRYPTO" } }),
   ]);
@@ -254,7 +259,7 @@ export async function adjustBalance(input: {
   const description = customerDescription(input.description);
   const reason = internalReason(input.reason, description);
   const [account, asset] = await Promise.all([
-    db.account.findFirst({ where: { id: input.accountId, type: { not: "DEMO" } } }),
+    db.account.findFirst({ where: { id: input.accountId, type: { notIn: ["DEMO", "SIMULATED"] } } }),
     db.asset.findUnique({ where: { code: input.assetCode } }),
   ]);
   if (!account || !asset) throw new LedgerError("Account or asset not found.", "NOT_FOUND");
@@ -364,7 +369,7 @@ export async function correctAdjustment(input: {
 export async function userHoldings(userId: string) {
   const rows = await db.ledgerAccount.findMany({
     // Demo balances are virtual and never count toward real totals.
-    where: { account: { userId, archivedAt: null, type: { not: "DEMO" } }, balance: { not: 0 } },
+    where: { account: { userId, archivedAt: null, type: { notIn: ["DEMO", "SIMULATED"] } }, balance: { not: 0 } },
     include: { asset: true, account: { select: { id: true, name: true } } },
     orderBy: { asset: { sortOrder: "asc" } },
   });
@@ -382,7 +387,7 @@ export async function userHoldings(userId: string) {
 export function recentEntries(userId: string, take = 10) {
   return db.journalEntry.findMany({
     // Real-account activity only (demo trades are shown on the Trade page).
-    where: { userId, postings: { some: { ledgerAccount: { account: { type: { not: "DEMO" } } } } } },
+    where: { userId, postings: { some: { ledgerAccount: { account: { type: { notIn: ["DEMO", "SIMULATED"] } } } } } },
     orderBy: { createdAt: "desc" },
     take,
     include: { postings: { include: { ledgerAccount: { include: { account: { select: { name: true } } } } } } },

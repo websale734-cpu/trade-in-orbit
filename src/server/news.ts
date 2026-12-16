@@ -16,23 +16,40 @@ const FEEDS = [
   { source: "The Block", url: "https://www.theblock.co/rss.xml", host: "theblock.co" },
   { source: "CoinDesk", url: "https://www.coindesk.com/arc/outboundfeeds/rss/", host: "coindesk.com" },
 ];
+/** Forex, commodities and stock-market headlines for the trading terminal. */
+const MARKET_FEEDS = [
+  { source: "FXStreet", url: "https://www.fxstreet.com/rss/news", host: "fxstreet.com" },
+  { source: "Investing.com", url: "https://www.investing.com/rss/news_1.rss", host: "investing.com" },
+  { source: "Investing.com", url: "https://www.investing.com/rss/news_25.rss", host: "investing.com" },
+];
 const TTL_MS = 10 * 60_000;
 
-let cache: { data: Headline[]; expires: number } | null = null;
+type Feed = { source: string; url: string; host: string };
+const caches = new Map<string, { data: Headline[]; expires: number }>();
 
-export async function getHeadlines(limit = 8): Promise<Headline[]> {
+async function headlinesFrom(name: string, feeds: Feed[], limit: number): Promise<Headline[]> {
+  let cache = caches.get(name);
   if (!cache || cache.expires <= Date.now()) {
-    const results = await Promise.allSettled(FEEDS.map(fetchFeed));
+    const results = await Promise.allSettled(feeds.map(fetchFeed));
     const all = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
     if (all.length > 0 || !cache) {
       all.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
       cache = { data: dedupe(all), expires: Date.now() + TTL_MS };
+      caches.set(name, cache);
     }
   }
   return cache.data.slice(0, limit);
 }
 
-async function fetchFeed(feed: (typeof FEEDS)[number]): Promise<Headline[]> {
+export async function getHeadlines(limit = 8): Promise<Headline[]> {
+  return headlinesFrom("crypto", FEEDS, limit);
+}
+
+export async function getMarketHeadlines(limit = 12): Promise<Headline[]> {
+  return headlinesFrom("markets", MARKET_FEEDS, limit);
+}
+
+async function fetchFeed(feed: Feed): Promise<Headline[]> {
   const res = await fetch(feed.url, {
     headers: {
       "User-Agent": "TradeInOrbitNews/1.0 (+https://orbtrade.example)",

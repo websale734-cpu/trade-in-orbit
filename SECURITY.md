@@ -24,6 +24,7 @@ To report a vulnerability, email the address in `NEXT_PUBLIC_SUPPORT_EMAIL` with
 ### Money
 
 - **Double-entry ledger enforced by Postgres triggers.** Postings are append-only, entries must balance per asset (checked at commit), direct balance edits are rejected, and user balances can't go negative. `npm run test:ledger` attacks each of these rules.
+- **Simulated trading is isolated from real money.** The terminal's balances are a separate `SIMULATED` account in a non-crypto `VUSD` asset, excluded from every real-money query, and can never be withdrawn or transferred. Trades execute only at server-side prices (never browser-supplied ones), in a transaction that locks the trading account, with idempotency keys against double submits. Executions (`sim_deals`) are append-only and closed positions are final, both enforced by database triggers. Staff can configure the engine and adjust simulated balances (audit-logged, kept separate from trading results), but can't change trade prices or outcomes. See [TRADING.md](TRADING.md).
 - **Pricing.** Prices are always set on the server. The client's price only bounds slippage, and rounding always goes in the platform's disfavour.
 - **Idempotency keys** on transfers, trades, swaps, limit orders (the API's `clientOrderId`), deposits, referral bonuses and recurring-buy runs. A retry can never post twice.
 - **Withdrawals.** Each request needs 2FA or an email code. Crypto can only go to address-book entries confirmed by email, and every withdrawal passes staff review.

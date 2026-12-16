@@ -24,7 +24,7 @@ export default async function CoinPage({ params }: PageProps<"/accounts/[account
   const [dict, account, asset, ledger, snapshot] = await Promise.all([
     getDictionary(),
     db.account.findFirst({
-      where: { id: accountId, userId: user.id, archivedAt: null, type: { not: "DEMO" } },
+      where: { id: accountId, userId: user.id, archivedAt: null, type: { notIn: ["DEMO", "SIMULATED"] } },
       select: { id: true, name: true },
     }),
     db.asset.findUnique({ where: { code } }),

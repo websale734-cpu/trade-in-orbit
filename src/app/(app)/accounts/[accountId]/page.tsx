@@ -22,7 +22,7 @@ export default async function AccountPage({ params }: PageProps<"/accounts/[acco
     getDictionary(),
     // Scoped to the signed-in user: another user's account ID is simply not found.
     db.account.findFirst({
-      where: { id: accountId, userId: user.id, archivedAt: null, type: { not: "DEMO" } },
+      where: { id: accountId, userId: user.id, archivedAt: null, type: { notIn: ["DEMO", "SIMULATED"] } },
       include: {
         ledgerAccounts: { where: { balance: { not: 0 }, asset: { type: "CRYPTO" } }, include: { asset: true } },
       },

@@ -30,7 +30,7 @@ export default async function TradePage({ searchParams }: PageProps<"/trade">) {
     ? [await ensureDemoAccount(user.id)]
     : (await ensureDefaultAccount(user.id),
       await db.account.findMany({
-        where: { userId: user.id, archivedAt: null, type: { not: "DEMO" } },
+        where: { userId: user.id, archivedAt: null, type: { notIn: ["DEMO", "SIMULATED"] } },
         orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
       }));
 

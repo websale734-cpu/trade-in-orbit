@@ -5,6 +5,7 @@ import {
   ArrowUpFromLine,
   Bell,
   BellRing,
+  CandlestickChart,
   ChevronRight,
   Gift,
   Globe,
@@ -34,6 +35,12 @@ const GROUPS = [
   {
     title: "Tools",
     items: [
+      {
+        href: "/trading",
+        label: "Trading terminal",
+        hint: "Practise trading with simulated money",
+        icon: CandlestickChart,
+      },
       { href: "/recurring", label: "Recurring buys", hint: "Buy on a schedule", icon: Repeat },
       { href: "/alerts", label: "Price alerts", hint: "Get notified at your price", icon: BellRing },
       { href: "/rewards", label: "Rewards", hint: "Referrals and fee tiers", icon: Gift },

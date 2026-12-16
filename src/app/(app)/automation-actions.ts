@@ -84,7 +84,7 @@ export async function createRecurring(_prev: FormState | undefined, fd: FormData
   if (!(await tradableAsset(parsed.data.assetCode, true))) return { error: "That coin isn't available.", values };
 
   const account = await db.account.findFirst({
-    where: { id: parsed.data.accountId, userId: user.id, archivedAt: null, type: { not: "DEMO" } },
+    where: { id: parsed.data.accountId, userId: user.id, archivedAt: null, type: { notIn: ["DEMO", "SIMULATED"] } },
   });
   if (!account) return { error: "Choose one of your accounts.", values };
 

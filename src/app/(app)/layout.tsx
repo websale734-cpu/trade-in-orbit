@@ -33,12 +33,13 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     { href: "/accounts", label: n.accounts, icon: "wallet" as const },
     { href: "/markets", label: n.markets, icon: "chart" as const },
     { href: "/trade", label: n.trade, icon: "trade" as const },
+    { href: "/trading", label: n.terminal, icon: "chart" as const },
     { href: "/history", label: n.history, icon: "history" as const },
     { href: "/more", label: n.more, icon: "more" as const },
   ];
-  // Phones get five tabs; Accounts lives in the More hub there.
+  // Phones get five tabs; Accounts and the trading terminal live in the More hub there.
   const mobileLinks = links
-    .filter((l) => l.href !== "/accounts")
+    .filter((l) => l.href !== "/accounts" && l.href !== "/trading")
     .map((l) => (l.href === "/dashboard" ? { ...l, label: n.home } : l));
 
   return (

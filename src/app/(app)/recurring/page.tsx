@@ -23,7 +23,7 @@ export default async function RecurringPage() {
       orderBy: { createdAt: "desc" },
     }),
     db.account.findMany({
-      where: { userId: user.id, archivedAt: null, type: { not: "DEMO" } },
+      where: { userId: user.id, archivedAt: null, type: { notIn: ["DEMO", "SIMULATED"] } },
       orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
       select: { id: true, name: true },
     }),

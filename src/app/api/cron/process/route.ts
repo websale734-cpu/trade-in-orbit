@@ -3,6 +3,7 @@ import { matchOpenOrders } from "@/server/trading";
 import { processScheduledWithdrawals } from "@/server/withdrawals";
 import { checkPriceAlerts, processRecurringBuys } from "@/server/automation";
 import { sendMonthlyStatementNotices } from "@/server/statements";
+import { runEngine } from "@/server/sim/processor";
 
 /**
  * GET /api/cron/process
@@ -13,6 +14,8 @@ import { sendMonthlyStatementNotices } from "@/server/statements";
  *   - trigger price alerts
  *   - execute due recurring buys
  *   - on the 1st of the month, notify customers that last month's statement is ready
+ *   - run the simulated trading engine (stop loss, take profit, expiry, pending
+ *     orders, stop out, trading alerts); terminals also trigger it while open
  * Call every minute from a scheduler with `Authorization: Bearer $CRON_SECRET`.
  */
 export const maxDuration = 60;
@@ -31,12 +34,13 @@ export async function GET(request: Request) {
       return { error: true };
     }
   };
-  const [ordersFilled, withdrawalsReleased, alertsTriggered, recurring, statements] = await Promise.all([
+  const [ordersFilled, withdrawalsReleased, alertsTriggered, recurring, statements, simEngine] = await Promise.all([
     run("orders", matchOpenOrders),
     run("withdrawals", processScheduledWithdrawals),
     run("alerts", checkPriceAlerts),
     run("recurring", processRecurringBuys),
     run("statements", sendMonthlyStatementNotices),
+    run("sim-engine", () => runEngine({ force: true })),
   ]);
-  return Response.json({ ok: true, ordersFilled, withdrawalsReleased, alertsTriggered, recurring, statements, at: new Date().toISOString() });
+  return Response.json({ ok: true, ordersFilled, withdrawalsReleased, alertsTriggered, recurring, statements, simEngine, at: new Date().toISOString() });
 }

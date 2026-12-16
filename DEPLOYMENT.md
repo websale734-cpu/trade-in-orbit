@@ -29,6 +29,7 @@ Set these in Vercel → Project → Settings → Environment Variables (Producti
 | Email | `EMAIL_PROVIDER=resend` + `RESEND_API_KEY` (or `sendgrid` + `SENDGRID_API_KEY`), `EMAIL_FROM` (a verified sender) |
 | SMS (optional) | `SMS_PROVIDER=twilio`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`. Leave `SMS_PROVIDER` unset (or `none`) to launch without SMS: onboarding then skips phone verification. Turning SMS on later sends existing users without a verified phone to that step on their next visit. |
 | Push (optional) | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`npx web-push generate-vapid-keys`) |
+| Trading terminal (optional) | `TWELVEDATA_API_KEY` (+ `TWELVEDATA_CREDITS_PER_MIN`, `TWELVEDATA_CREDITS_PER_DAY` for your plan) for forex, metals, stocks and indices. See [TRADING.md](TRADING.md). |
 | Optional | `NEXT_PUBLIC_SUPPORT_EMAIL`, `NEXT_PUBLIC_SUPPORT_PHONE`, `COINGECKO_API_KEY` (+ `COINGECKO_API_PLAN`, `COINGECKO_API_BASE`), `SESSION_IDLE_MINUTES`, `SESSION_MAX_HOURS` |
 
 Generate the secrets with:
@@ -78,7 +79,8 @@ The app validates its server environment at runtime and refuses to serve pages w
 
 - **Monitoring.** Watch Vercel logs for `[cron]`, `[trade]`, `[admin]` and `[api/orders]` errors. Add an uptime check on `/` and alerting on 5xx rates.
 - **Ledger integrity.** Run `npm run test:ledger` against a disposable copy of production (e.g. a restored Supabase project or branch), never production itself. The ledger triggers enforce integrity continuously; reconcile the `BROKER` and `FEES` system accounts against partner statements.
-- **Backups.** Supabase automated backups / Point-in-Time Recovery, plus periodic logical dumps (`pg_dump`) stored encrypted.
+- **Backups.** Supabase automated backups / Point-in-Time Recovery, plus periodic logical dumps (`pg_dump`) stored encrypted. The free Supabase plan has no downloadable backups, so take your own dumps there.
+- **Simulated trading.** Engine and market-data status are on Admin → Trading → Overview. Operating notes, rules and go-live steps are in [TRADING.md](TRADING.md).
 - **Migrations.** Every schema change goes through `prisma/migrations`. Rehearse on a disposable project, then run `npm run db:deploy`. Never edit production by hand.
 
 ## CI

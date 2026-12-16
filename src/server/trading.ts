@@ -83,7 +83,7 @@ function checkSlippage(side: OrderSide, expected: string | undefined, actual: De
 export async function tradingAccount(userId: string, accountId: string | null, demo: boolean): Promise<Account> {
   if (demo) return ensureDemoAccount(userId);
   const acct = accountId
-    ? await db.account.findFirst({ where: { id: accountId, userId, archivedAt: null, type: { not: "DEMO" } } })
+    ? await db.account.findFirst({ where: { id: accountId, userId, archivedAt: null, type: { notIn: ["DEMO", "SIMULATED"] } } })
     : await db.account.findFirst({ where: { userId, isDefault: true } });
   if (!acct) throw new LedgerError("Account not found.", "NOT_FOUND");
   return acct;

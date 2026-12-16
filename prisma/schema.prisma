@@ -83,8 +83,8 @@ model User {
   authChallenges    AuthChallenge[]
   recoveryCodes     RecoveryCode[]
   securityEvents    SecurityEvent[]
-  kycSubmissions    KycSubmission[]    @relation("KycSubmitter")
-  kycReviews        KycSubmission[]    @relation("KycReviewer")
+  kycSubmissions    KycSubmission[]      @relation("KycSubmitter")
+  kycReviews        KycSubmission[]      @relation("KycReviewer")
   accounts          Account[]
   watchlist         WatchlistItem[]
   notifications     Notification[]
@@ -98,13 +98,19 @@ model User {
   auditLogs         AdminAuditLog[]
   priceAlerts       PriceAlert[]
   recurringBuys     RecurringBuy[]
-  rewardsEarned     ReferralReward[]   @relation("RewardReferrer")
-  rewardsReceived   ReferralReward[]   @relation("RewardReferee")
-  supportTickets    SupportTicket[]    @relation("TicketCustomer")
-  assignedTickets   SupportTicket[]    @relation("TicketAssignee")
+  rewardsEarned     ReferralReward[]     @relation("RewardReferrer")
+  rewardsReceived   ReferralReward[]     @relation("RewardReferee")
+  supportTickets    SupportTicket[]      @relation("TicketCustomer")
+  assignedTickets   SupportTicket[]      @relation("TicketAssignee")
   supportMessages   SupportMessage[]
   apiKeys           ApiKey[]
   testimonials      Testimonial[]
+  tradingAccount    TradingAccount?
+  simPositions      SimPosition[]
+  simOrders         SimOrder[]
+  simDeals          SimDeal[]
+  tradingAlerts     TradingAlert[]
+  favorites         InstrumentFavorite[]
 
   @@map("users")
 }
@@ -300,21 +306,23 @@ model RateLimit {
 enum AssetType {
   FIAT
   CRYPTO
+  /// Simulated money for the trading terminal ("VUSD"). Never real, never withdrawable.
+  VIRTUAL
 }
 
 model Asset {
   /// Ticker, e.g. "BTC", "USD".
-  code          String    @id
-  name          String
-  type          AssetType
+  code           String    @id
+  name           String
+  type           AssetType
   /// Decimal places used for display and for rounding amounts entered by users.
-  decimals      Int
-  coingeckoId   String?   @map("coingecko_id")
-  binanceSymbol String?   @map("binance_symbol")
-  enabled       Boolean   @default(true)
+  decimals       Int
+  coingeckoId    String?   @map("coingecko_id")
+  binanceSymbol  String?   @map("binance_symbol")
+  enabled        Boolean   @default(true)
   /// The X/USD trading pair is open (buy/sell/swap/limit).
-  tradingEnabled Boolean  @default(true) @map("trading_enabled")
-  sortOrder     Int       @default(0) @map("sort_order")
+  tradingEnabled Boolean   @default(true) @map("trading_enabled")
+  sortOrder      Int       @default(0) @map("sort_order")
 
   ledgerAccounts LedgerAccount[]
   postings       Posting[]
@@ -328,6 +336,8 @@ enum AccountType {
   SAVINGS
   /// Virtual funds for demo trading. Never counted in real totals, never withdrawable.
   DEMO
+  /// Simulated trading-terminal account (simulated USD). Never real, never withdrawable or transferable.
+  SIMULATED
 }
 
 /// A user-facing account ("Trading", "Savings", ...). Holds one ledger account per asset.
@@ -342,6 +352,7 @@ model Account {
   archivedAt DateTime?   @map("archived_at")
 
   ledgerAccounts LedgerAccount[]
+  tradingAccount TradingAccount?
 
   @@unique([userId, name])
   @@index([userId])
@@ -378,6 +389,8 @@ enum EntryType {
   ADJUSTMENT
   REWARD
   DEV_SEED
+  /// Simulated trading terminal: commission or realised profit/loss (never real money).
+  SIM_TRADE
 }
 
 model JournalEntry {
@@ -472,7 +485,6 @@ model PushSubscription {
   @@index([userId])
   @@map("push_subscriptions")
 }
-
 
 // ===========================================================================
 // Funding, trading and withdrawals (Phase 4)
@@ -787,17 +799,17 @@ enum AlertStatus {
 }
 
 model PriceAlert {
-  id          String         @id @default(cuid())
-  userId      String         @map("user_id")
-  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  assetCode   String         @map("asset_code")
-  direction   AlertDirection
-  targetPrice Decimal        @map("target_price") @db.Decimal(38, 18)
-  notifyEmail Boolean        @default(true) @map("notify_email")
-  status      AlertStatus    @default(ACTIVE)
-  triggeredAt DateTime?      @map("triggered_at")
-  triggeredPrice Decimal?    @map("triggered_price") @db.Decimal(38, 18)
-  createdAt   DateTime       @default(now()) @map("created_at")
+  id             String         @id @default(cuid())
+  userId         String         @map("user_id")
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assetCode      String         @map("asset_code")
+  direction      AlertDirection
+  targetPrice    Decimal        @map("target_price") @db.Decimal(38, 18)
+  notifyEmail    Boolean        @default(true) @map("notify_email")
+  status         AlertStatus    @default(ACTIVE)
+  triggeredAt    DateTime?      @map("triggered_at")
+  triggeredPrice Decimal?       @map("triggered_price") @db.Decimal(38, 18)
+  createdAt      DateTime       @default(now()) @map("created_at")
 
   @@index([status, assetCode])
   @@index([userId])
@@ -853,17 +865,17 @@ enum TicketStatus {
 }
 
 model SupportTicket {
-  id            String         @id @default(cuid())
-  userId        String         @map("user_id")
-  user          User           @relation("TicketCustomer", fields: [userId], references: [id], onDelete: Cascade)
-  channel       TicketChannel  @default(TICKET)
+  id            String           @id @default(cuid())
+  userId        String           @map("user_id")
+  user          User             @relation("TicketCustomer", fields: [userId], references: [id], onDelete: Cascade)
+  channel       TicketChannel    @default(TICKET)
   subject       String
   category      String
-  status        TicketStatus   @default(OPEN)
-  assignedToId  String?        @map("assigned_to_id")
-  assignedTo    User?          @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  lastMessageAt DateTime       @default(now()) @map("last_message_at")
-  createdAt     DateTime       @default(now()) @map("created_at")
+  status        TicketStatus     @default(OPEN)
+  assignedToId  String?          @map("assigned_to_id")
+  assignedTo    User?            @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  lastMessageAt DateTime         @default(now()) @map("last_message_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
   messages      SupportMessage[]
 
   @@index([status, lastMessageAt(sort: Desc)])
@@ -940,4 +952,301 @@ model StatementDispatch {
 
   @@id([userId, month])
   @@map("statement_dispatches")
+}
+
+// ===========================================================================
+// Simulated trading terminal (MetaTrader-style). Every balance here is
+// SIMULATED: it lives in the customer's SIMULATED account in the VUSD asset and
+// can never be withdrawn or moved into a real account. Market data (prices) is
+// read-only input; the engine never writes prices.
+// ===========================================================================
+
+enum InstrumentCategory {
+  FOREX
+  METAL
+  CRYPTO
+  STOCK
+  INDEX
+}
+
+enum MarketDataProvider {
+  BINANCE
+  TWELVE_DATA
+}
+
+enum TradingAccountStatus {
+  /// Can open and close positions.
+  ENABLED
+  /// Can only close or reduce existing positions and cancel orders.
+  CLOSE_ONLY
+  /// No trading at all (positions are still settled by the engine).
+  DISABLED
+}
+
+enum PositionStatus {
+  OPEN
+  CLOSED
+}
+
+enum SimOrderType {
+  BUY_LIMIT
+  SELL_LIMIT
+  BUY_STOP
+  SELL_STOP
+}
+
+enum SimOrderStatus {
+  PENDING
+  FILLED
+  CANCELLED
+  EXPIRED
+  REJECTED
+}
+
+enum DealEntry {
+  IN
+  OUT
+}
+
+enum CloseReason {
+  MANUAL
+  STOP_LOSS
+  TAKE_PROFIT
+  TRAILING_STOP
+  EXPIRY
+  STOP_OUT
+}
+
+/// A tradable instrument and its admin-configured contract specification.
+model Instrument {
+  /// e.g. "EURUSD", "XAUUSD", "BTCUSD", "AAPL", "SPX".
+  symbol           String             @id
+  name             String
+  category         InstrumentCategory
+  provider         MarketDataProvider
+  /// Symbol at the provider, e.g. "EUR/USD" (Twelve Data) or "BTCUSDT" (Binance).
+  providerSymbol   String             @map("provider_symbol")
+  /// Currency prices are quoted in, e.g. "USD", "JPY", "GBP". USDT is valued 1:1 with USD.
+  quoteCurrency    String             @map("quote_currency")
+  /// Price decimals; one "point" is 10^-digits.
+  digits           Int
+  /// Units per 1.00 lot, e.g. 100000 (forex), 100 (gold oz), 1 (share/coin/index point).
+  contractSize     Decimal            @map("contract_size") @db.Decimal(38, 8)
+  minLots          Decimal            @default(0.01) @map("min_lots") @db.Decimal(38, 8)
+  maxLots          Decimal            @default(50) @map("max_lots") @db.Decimal(38, 8)
+  lotStep          Decimal            @default(0.01) @map("lot_step") @db.Decimal(38, 8)
+  /// Platform spread in points, split evenly around the provider price.
+  spreadPoints     Int                @default(0) @map("spread_points")
+  /// Commission per lot in simulated USD, charged once when a position opens (round turn).
+  commissionPerLot Decimal            @default(0) @map("commission_per_lot") @db.Decimal(38, 8)
+  /// Leverage 1:N; required margin = notional / N.
+  leverage         Int                @default(100)
+  /// Quotes older than this can't be traded (seconds).
+  maxQuoteAgeSec   Int                @default(60) @map("max_quote_age_sec")
+  /// The provider plan delivers this feed delayed: shown as Delayed, never tradable.
+  delayedFeed      Boolean            @default(false) @map("delayed_feed")
+  /// Shown to customers.
+  enabled          Boolean            @default(true)
+  /// New positions/orders allowed (closing is always allowed).
+  tradingEnabled   Boolean            @default(true) @map("trading_enabled")
+  sortOrder        Int                @default(0) @map("sort_order")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  positions SimPosition[]
+  orders    SimOrder[]
+  deals     SimDeal[]
+  alerts    TradingAlert[]
+  favorites InstrumentFavorite[]
+
+  @@map("instruments")
+}
+
+/// One simulated trading account per customer, linked to their SIMULATED ledger account.
+model TradingAccount {
+  id           String               @id @default(cuid())
+  userId       String               @unique @map("user_id")
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  accountId    String               @unique @map("account_id")
+  account      Account              @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  status       TradingAccountStatus @default(ENABLED)
+  /// Last margin-call notice (so it isn't repeated every engine run).
+  marginCallAt DateTime?            @map("margin_call_at")
+  createdAt    DateTime             @default(now()) @map("created_at")
+  updatedAt    DateTime             @updatedAt @map("updated_at")
+
+  positions SimPosition[]
+  orders    SimOrder[]
+  deals     SimDeal[]
+
+  @@map("trading_accounts")
+}
+
+model SimPosition {
+  id               String         @id @default(cuid())
+  userId           String         @map("user_id")
+  user             User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  tradingAccountId String         @map("trading_account_id")
+  tradingAccount   TradingAccount @relation(fields: [tradingAccountId], references: [id], onDelete: Restrict)
+  symbol           String
+  instrument       Instrument     @relation(fields: [symbol], references: [symbol], onDelete: Restrict)
+  side             OrderSide
+  /// Lots still open (reduced by partial closes).
+  lots             Decimal        @db.Decimal(38, 8)
+  initialLots      Decimal        @map("initial_lots") @db.Decimal(38, 8)
+  /// Contract size snapshot at open.
+  contractSize     Decimal        @map("contract_size") @db.Decimal(38, 8)
+  openPrice        Decimal        @map("open_price") @db.Decimal(38, 10)
+  /// Margin held for the open lots, in simulated USD (fixed at open, reduced pro rata on partial close).
+  marginUsd        Decimal        @map("margin_usd") @db.Decimal(38, 8)
+  commissionUsd    Decimal        @default(0) @map("commission_usd") @db.Decimal(38, 8)
+  stopLoss         Decimal?       @map("stop_loss") @db.Decimal(38, 10)
+  takeProfit       Decimal?       @map("take_profit") @db.Decimal(38, 10)
+  /// Trailing-stop distance in points (null = off).
+  trailingPoints   Int?           @map("trailing_points")
+  /// Automatic close time (trade duration); null = until closed.
+  expiresAt        DateTime?      @map("expires_at")
+  status           PositionStatus @default(OPEN)
+  /// Sum of realised profit/loss of every closing deal, in simulated USD.
+  realizedPnl      Decimal        @default(0) @map("realized_pnl") @db.Decimal(38, 8)
+  closePrice       Decimal?       @map("close_price") @db.Decimal(38, 10)
+  closeReason      CloseReason?   @map("close_reason")
+  /// Close-side price and time at the engine's last check (for gap detection).
+  lastPrice        Decimal?       @map("last_price") @db.Decimal(38, 10)
+  lastCheckedAt    DateTime?      @map("last_checked_at")
+  orderId          String?        @unique @map("order_id")
+  idempotencyKey   String?        @unique @map("idempotency_key")
+  openedAt         DateTime       @default(now()) @map("opened_at")
+  closedAt         DateTime?      @map("closed_at")
+
+  deals SimDeal[]
+
+  @@index([status, symbol])
+  @@index([userId, status])
+  @@index([tradingAccountId, status])
+  @@map("sim_positions")
+}
+
+model SimOrder {
+  id               String         @id @default(cuid())
+  userId           String         @map("user_id")
+  user             User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  tradingAccountId String         @map("trading_account_id")
+  tradingAccount   TradingAccount @relation(fields: [tradingAccountId], references: [id], onDelete: Restrict)
+  symbol           String
+  instrument       Instrument     @relation(fields: [symbol], references: [symbol], onDelete: Restrict)
+  type             SimOrderType
+  lots             Decimal        @db.Decimal(38, 8)
+  /// Trigger price.
+  price            Decimal        @db.Decimal(38, 10)
+  stopLoss         Decimal?       @map("stop_loss") @db.Decimal(38, 10)
+  takeProfit       Decimal?       @map("take_profit") @db.Decimal(38, 10)
+  trailingPoints   Int?           @map("trailing_points")
+  /// Duration (seconds) of the position once filled; null = until closed.
+  durationSec      Int?           @map("duration_sec")
+  /// The order itself expires at this time if not filled; null = good till cancelled.
+  expiresAt        DateTime?      @map("expires_at")
+  status           SimOrderStatus @default(PENDING)
+  fillPrice        Decimal?       @map("fill_price") @db.Decimal(38, 10)
+  /// Why it was rejected or cancelled by the engine.
+  note             String?
+  idempotencyKey   String         @unique @map("idempotency_key")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+  doneAt           DateTime?      @map("done_at")
+
+  deals SimDeal[]
+
+  @@index([status, symbol])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("sim_orders")
+}
+
+/// Every execution (append-only): an IN deal opens a position, OUT deals close all or part of it.
+model SimDeal {
+  id               String         @id @default(cuid())
+  userId           String         @map("user_id")
+  user             User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  tradingAccountId String         @map("trading_account_id")
+  tradingAccount   TradingAccount @relation(fields: [tradingAccountId], references: [id], onDelete: Restrict)
+  positionId       String         @map("position_id")
+  position         SimPosition    @relation(fields: [positionId], references: [id], onDelete: Restrict)
+  orderId          String?        @map("order_id")
+  order            SimOrder?      @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  symbol           String
+  instrument       Instrument     @relation(fields: [symbol], references: [symbol], onDelete: Restrict)
+  /// Direction of this execution (closing a BUY position is a SELL deal).
+  side             OrderSide
+  entry            DealEntry
+  lots             Decimal        @db.Decimal(38, 8)
+  price            Decimal        @db.Decimal(38, 10)
+  /// Quote-currency to USD rate used for this deal.
+  rateUsd          Decimal        @map("rate_usd") @db.Decimal(38, 10)
+  /// Notional value in simulated USD (lots x contract size x price x rate).
+  notionalUsd      Decimal        @map("notional_usd") @db.Decimal(38, 8)
+  commissionUsd    Decimal        @default(0) @map("commission_usd") @db.Decimal(38, 8)
+  /// Realised profit/loss actually settled to the balance (OUT deals).
+  profitUsd        Decimal        @default(0) @map("profit_usd") @db.Decimal(38, 8)
+  reason           CloseReason?
+  /// Journal entry that settled commission or profit/loss.
+  entryId          String?        @map("entry_id")
+  createdAt        DateTime       @default(now()) @map("created_at")
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([positionId])
+  @@index([createdAt(sort: Desc)])
+  @@map("sim_deals")
+}
+
+model TradingAlert {
+  id             String         @id @default(cuid())
+  userId         String         @map("user_id")
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  symbol         String
+  instrument     Instrument     @relation(fields: [symbol], references: [symbol], onDelete: Cascade)
+  direction      AlertDirection
+  price          Decimal        @db.Decimal(38, 10)
+  status         AlertStatus    @default(ACTIVE)
+  triggeredAt    DateTime?      @map("triggered_at")
+  triggeredPrice Decimal?       @map("triggered_price") @db.Decimal(38, 10)
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  @@index([status, symbol])
+  @@index([userId])
+  @@map("trading_alerts")
+}
+
+model InstrumentFavorite {
+  userId     String     @map("user_id")
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  symbol     String
+  instrument Instrument @relation(fields: [symbol], references: [symbol], onDelete: Cascade)
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  @@id([userId, symbol])
+  @@map("instrument_favorites")
+}
+
+/// Shared cache for provider responses (quotes, candles, calendar) across server instances.
+model MarketCache {
+  key       String   @id
+  data      Json
+  fetchedAt DateTime @map("fetched_at")
+  /// Last provider error for this key, if the latest refresh failed.
+  error     String?
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("market_cache")
+}
+
+/// Liveness of background jobs (e.g. the trading engine) for the admin status panel.
+model SystemHeartbeat {
+  key       String    @id
+  lastRunAt DateTime? @map("last_run_at")
+  lastOkAt  DateTime? @map("last_ok_at")
+  claimedAt DateTime  @default(now()) @map("claimed_at")
+  lastError String?   @map("last_error")
+  details   Json?
+
+  @@map("system_heartbeats")
 }
