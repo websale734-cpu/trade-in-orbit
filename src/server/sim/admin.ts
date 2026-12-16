@@ -185,19 +185,27 @@ export async function setTradingStatus(actor: { id: string }, userId: string, st
 export async function adjustSimBalance(input: {
   actor: { id: string; name: string };
   userId: string;
-  amount: string;
+  /** Signed change (+1000 / -250). */
+  amount?: string;
+  /** Or: the exact new balance. The difference is worked out under the account lock. */
+  setTo?: string;
   reason: string;
   note?: string;
 }) {
-  const clean = input.amount
+  const setMode = input.setTo !== undefined;
+  const clean = (setMode ? input.setTo! : (input.amount ?? ""))
     .trim()
-    .replace(/,/g, "")
+    .replace(/[,$\s]/g, "")
     .replace(/^\+(?=\d)/, "");
-  if (!/^-?\d+(\.\d{1,2})?$/.test(clean))
-    throw new TradingError("Enter a signed amount with up to 2 decimals, e.g. +1000 or -250.");
-  const amount = new D(clean);
-  if (amount.isZero()) throw new TradingError("The amount can't be zero.");
-  if (amount.abs().gt(1_000_000_000)) throw new TradingError("That amount is too large.");
+  if (setMode ? !/^\d+(\.\d{1,2})?$/.test(clean) : !/^-?\d+(\.\d{1,2})?$/.test(clean))
+    throw new TradingError(
+      setMode
+        ? "Enter the new balance with up to 2 decimals, e.g. 10000 or 2500.50."
+        : "Enter a signed amount with up to 2 decimals, e.g. +1000 or -250.",
+    );
+  const value = new D(clean);
+  if (!setMode && value.isZero()) throw new TradingError("The amount can't be zero.");
+  if (value.abs().gt(1_000_000_000)) throw new TradingError("That amount is too large.");
   const reason = input.reason.trim();
   if (reason.length < 5 || reason.length > 500) throw new TradingError("Give a reason (5–500 characters).");
   const note = (input.note ?? "").trim().slice(0, 160);
@@ -209,15 +217,20 @@ export async function adjustSimBalance(input: {
     await lockAccount(tx, ta.id);
     const la = await simLedgerAccount(tx, ta.accountId);
     const previous = la.balance;
+    const amount = setMode ? value.minus(previous) : value;
+    if (amount.isZero()) throw new TradingError(`The balance is already ${previous.toFixed(2)}.`);
     if (amount.isNegative()) {
       const margin = await tx.simPosition.aggregate({
         where: { tradingAccountId: ta.id, status: "OPEN" },
         _sum: { marginUsd: true },
       });
-      const free = previous.minus(margin._sum.marginUsd ?? 0);
+      const held = new D(margin._sum.marginUsd ?? 0);
+      const free = previous.minus(held);
       if (amount.abs().gt(free))
         throw new TradingError(
-          `A debit can be at most the balance not held as margin (${free.toFixed(2)}). Ask the customer to close positions first.`,
+          setMode
+            ? `The balance can't go below the ${held.toFixed(2)} held as margin by open positions. Close positions first.`
+            : `A debit can be at most the balance not held as margin (${free.toFixed(2)}). Ask the customer to close positions first.`,
           "FUNDS",
         );
     }
@@ -238,6 +251,7 @@ export async function adjustSimBalance(input: {
         previousBalance: previous.toFixed(2),
         newBalance: next.toFixed(2),
         customerLabel: amount.isNegative() ? "Simulated debit" : "Simulated credit",
+        mode: setMode ? "set_balance" : "adjust",
       },
       postings: [
         { ledgerAccountId: la.id, assetCode: SIM_ASSET, amount },

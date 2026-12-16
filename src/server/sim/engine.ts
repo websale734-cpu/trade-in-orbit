@@ -497,6 +497,27 @@ export async function closePosition(input: { userId: string; positionId: string;
   return result;
 }
 
+/**
+ * An administrator closes a customer's position (Admin -> Trading accounts).
+ * Same rules as a customer close: only at the current live market price, never
+ * at a price staff choose. Recorded with reason ADMIN so the customer sees it
+ * was closed by Trade In Orbit.
+ */
+export async function adminClosePosition(positionId: string) {
+  const pos = await db.simPosition.findUnique({ where: { id: positionId }, include: { instrument: true } });
+  if (!pos) throw new TradingError("Position not found.", "NOT_FOUND");
+  if (pos.status !== "OPEN") throw new TradingError("This position is already closed.");
+  const { q, rate } = await executionQuote(pos.instrument, "close");
+  const result = await settleClose({
+    positionId: pos.id,
+    price: closeSidePrice(pos.side, q),
+    rate,
+    reason: "ADMIN",
+  });
+  if (!result) throw new TradingError("This position is already closed.");
+  return { ...result, userId: pos.userId, symbol: pos.symbol, side: pos.side, digits: pos.instrument.digits };
+}
+
 export async function modifyPosition(input: { userId: string; positionId: string } & StopsInput) {
   const pos = await db.simPosition.findFirst({
     where: { id: input.positionId, userId: input.userId, status: "OPEN" },

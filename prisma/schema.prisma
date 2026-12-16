@@ -1015,6 +1015,8 @@ enum CloseReason {
   TRAILING_STOP
   EXPIRY
   STOP_OUT
+  /// Closed at the market price by an administrator (Admin -> Trading accounts).
+  ADMIN
 }
 
 /// A tradable instrument and its admin-configured contract specification.

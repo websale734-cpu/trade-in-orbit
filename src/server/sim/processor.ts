@@ -76,6 +76,7 @@ const REASON_TEXT: Record<CloseReason, string> = {
   TRAILING_STOP: "Trailing stop hit",
   EXPIRY: "Trade expired",
   STOP_OUT: "Stop out",
+  ADMIN: "Closed by Trade In Orbit",
 };
 
 export async function runEngine(opts: { force?: boolean } = {}): Promise<EngineRunResult> {

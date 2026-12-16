@@ -8,6 +8,7 @@ import { notify } from "@/server/notify/notifications";
 import { TradingError } from "@/server/sim/core";
 import { adjustSimBalance, instrumentSchema, setTradingStatus, updateInstrument } from "@/server/sim/admin";
 import { runEngine } from "@/server/sim/processor";
+import { adminClosePosition } from "@/server/sim/engine";
 import { CANDLE_TIMEFRAMES } from "@/server/market-data/types";
 import type { FormState } from "@/components/ui/form";
 
@@ -62,6 +63,92 @@ export async function adjustSim(_p: FormState | undefined, fd: FormData): Promis
     revalidatePath(`/admin/users/${userId}`);
     revalidatePath("/admin/trading");
     return { message: `Done: ${money(r.previous)} → ${money(r.next)} (simulated).` };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+/** Admin -> Trading accounts: set a customer's simulated balance to an exact figure. */
+export async function setSimBalance(_p: FormState | undefined, fd: FormData): Promise<FormState> {
+  try {
+    const admin = await assertPermission("trading.adjust");
+    const userId = String(fd.get("userId") ?? "");
+    const reason = String(fd.get("reason") ?? "").trim();
+    const note = String(fd.get("note") ?? "").trim();
+    const r = await adjustSimBalance({
+      actor: { id: admin.id, name: admin.name },
+      userId,
+      setTo: String(fd.get("balance") ?? ""),
+      reason,
+      note,
+    });
+    await audit(
+      admin,
+      "trading.adjust",
+      { type: "journal_entry", id: r.entryId },
+      {
+        adminName: admin.name,
+        userId,
+        mode: "set_balance",
+        previousBalance: r.previous,
+        amount: r.amount,
+        newBalance: r.next,
+        reason,
+        note: note || null,
+        simulated: true,
+      },
+    );
+    await notify(userId, {
+      type: "ACCOUNT",
+      title: r.amount > 0 ? "Simulated funds added" : "Simulated funds removed",
+      body: `${r.amount > 0 ? "+" : "-"}${money(Math.abs(r.amount))} on your simulated trading account (simulated money, not withdrawable). New balance: ${money(r.next)}.`,
+      link: "/trading/account",
+    }).catch(() => {});
+    revalidatePath(`/admin/users/${userId}`);
+    revalidatePath(`/admin/trading-accounts/${userId}`);
+    return { message: `Balance set: ${money(r.previous)} → ${money(r.next)} (simulated).` };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+/** Admin -> Trading accounts: close a customer's position at the current live market price. */
+export async function closeSimPosition(_p: FormState | undefined, fd: FormData): Promise<FormState> {
+  try {
+    const admin = await assertPermission("trading.manage");
+    const d = z
+      .object({
+        positionId: z.string().min(10).max(40),
+        reason: z.string().trim().min(5, "Give a reason (at least 5 characters).").max(500),
+      })
+      .safeParse({ positionId: fd.get("positionId"), reason: fd.get("reason") });
+    if (!d.success) return { error: d.error.issues[0].message };
+    const r = await adminClosePosition(d.data.positionId);
+    await audit(
+      admin,
+      "trading.close_position",
+      { type: "sim_position", id: d.data.positionId },
+      {
+        adminName: admin.name,
+        userId: r.userId,
+        symbol: r.symbol,
+        lots: r.closedLots,
+        price: r.price,
+        profitUsd: r.profitUsd,
+        reason: d.data.reason,
+        simulated: true,
+      },
+    );
+    await notify(r.userId, {
+      type: "ACCOUNT",
+      title: `Position closed by Trade In Orbit: ${r.symbol}`,
+      body: `Your simulated ${r.side} ${r.closedLots} ${r.symbol} position was closed by Trade In Orbit at the market price ${r.price.toFixed(r.digits)}. Result: ${r.profitUsd < 0 ? "-" : ""}${money(Math.abs(r.profitUsd))} (simulated).`,
+      link: "/trading?tab=closed",
+    }).catch(() => {});
+    revalidatePath(`/admin/trading-accounts/${r.userId}`);
+    return {
+      message: `Closed ${r.symbol} at ${r.price.toFixed(r.digits)}: ${r.profitUsd < 0 ? "-" : ""}${money(Math.abs(r.profitUsd))}.`,
+    };
   } catch (err) {
     return failure(err);
   }

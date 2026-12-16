@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requirePermission } from "@/server/admin/rbac";
+import { can, requirePermission } from "@/server/admin/rbac";
 import { tradingAccountsPage } from "@/server/sim/admin";
 import { adminInput } from "@/components/admin/styles";
 import { cn } from "@/lib/utils";
@@ -12,7 +12,7 @@ const tone = (n: number) => (n > 0 ? "text-up" : n < 0 ? "text-down" : "");
 const STATUS_TONE = { ENABLED: "text-up", CLOSE_ONLY: "text-warn", DISABLED: "text-down" } as const;
 
 export default async function AdminTradingAccounts({ searchParams }: PageProps<"/admin/trading/accounts">) {
-  await requirePermission("trading.view");
+  const { user: staff } = await requirePermission("trading.view");
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.slice(0, 100) : "";
   const page = Math.max(1, Math.min(1000, Number.parseInt(typeof sp.page === "string" ? sp.page : "") || 1));
@@ -95,7 +95,17 @@ export default async function AdminTradingAccounts({ searchParams }: PageProps<"
         )}
       </div>
       <p className="text-xs text-subtle">
-        Adjust a customer&apos;s simulated balance or trading permission on their user page (Simulated trading section).
+        {can(staff, "trading.manage") ? (
+          <>
+            To set a balance, close positions or change trading permission, use{" "}
+            <Link href="/admin/trading-accounts" className="underline">
+              Trading accounts
+            </Link>
+            .
+          </>
+        ) : (
+          "Balances and permissions are managed by administrators."
+        )}
       </p>
     </div>
   );

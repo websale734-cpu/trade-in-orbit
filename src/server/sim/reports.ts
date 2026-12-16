@@ -303,7 +303,7 @@ export function statementCsv(
       t.lots,
       t.openPrice.toFixed(t.digits),
       t.closePrice.toFixed(t.digits),
-      (t.reason ?? "").replace("_", " "),
+      t.reason === "ADMIN" ? "Closed by Trade In Orbit" : (t.reason ?? "").replace("_", " "),
       t.profitUsd.toFixed(2),
     );
   return lines.join("\r\n") + "\r\n";

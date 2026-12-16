@@ -15,7 +15,15 @@ import {
   TradingError,
 } from "@/server/sim/core";
 import { accountSnapshot } from "@/server/sim/account";
-import { openPosition, closePosition, modifyPosition, placePendingOrder, cancelOrder } from "@/server/sim/engine";
+import {
+  openPosition,
+  closePosition,
+  modifyPosition,
+  placePendingOrder,
+  cancelOrder,
+  adminClosePosition,
+} from "@/server/sim/engine";
+import { demoMetricsFor, demoAccountsPage, liveAccountsOf } from "@/server/sim/manager";
 import { runEngine } from "@/server/sim/processor";
 import { adjustSimBalance, setTradingStatus, tradingOverview, simAdjustments } from "@/server/sim/admin";
 import { performance, totals, statement, statementCsv, closedTradesBetween, closedTrades } from "@/server/sim/reports";
@@ -907,6 +915,113 @@ async function main() {
     "after races: statement lines are in true order (each balance = previous + amount)",
     chained && near(cst.closing, await balanceOf(cu.id)),
     { lines: cst.lines.length, closing: cst.closing },
+  );
+
+  // ---- 20. Admin -> Trading accounts (set balance, admin close, live view, figures match the terminal).
+  const mu = await mkUser("manager");
+  const set1 = await adjustSimBalance({
+    actor: { id: admin.id, name: "Admin" },
+    userId: mu.id,
+    setTo: "2500",
+    reason: "Set practice balance",
+  });
+  check(
+    "set balance: 0 -> 2500 recorded as a +2500 credit",
+    set1.previous === 0 && set1.amount === 2500 && set1.next === 2500,
+    set1,
+  );
+  const set2 = await adjustSimBalance({
+    actor: { id: admin.id, name: "Admin" },
+    userId: mu.id,
+    setTo: "1,800.50",
+    reason: "Lower practice balance",
+  });
+  check(
+    "set balance: 2500 -> 1800.50 recorded as a -699.50 debit",
+    set2.amount === -699.5 && set2.next === 1800.5,
+    set2,
+  );
+  await expectError(
+    "set balance to the same figure is refused",
+    () =>
+      adjustSimBalance({
+        actor: { id: admin.id, name: "Admin" },
+        userId: mu.id,
+        setTo: "1800.50",
+        reason: "No change test",
+      }),
+    /already/,
+  );
+  await expectError(
+    "set balance rejects a negative figure",
+    () =>
+      adjustSimBalance({ actor: { id: admin.id, name: "Admin" }, userId: mu.id, setTo: "-5", reason: "Negative test" }),
+    /new balance/,
+  );
+  const mp = (
+    await openPosition({
+      userId: mu.id,
+      symbol: "BTCUSD",
+      side: "BUY",
+      lots: 0.02,
+      durationSec: null,
+      idempotencyKey: key(),
+    })
+  ).position;
+  await expectError(
+    "set balance can't go below margin held by open positions",
+    () =>
+      adjustSimBalance({
+        actor: { id: admin.id, name: "Admin" },
+        userId: mu.id,
+        setTo: "1",
+        reason: "Below margin test",
+      }),
+    /held as margin/,
+  );
+  const mta = await ensureTradingAccount(mu.id);
+  const [adminView, terminalView] = await Promise.all([
+    demoMetricsFor([mu.id], { withPositions: true }),
+    accountSnapshot(mta),
+  ]);
+  const av = adminView.metrics[mu.id];
+  const tv = terminalView.metrics;
+  check(
+    "admin figures match the terminal's (balance, margin; equity within price movement)",
+    av.balance === tv.balance &&
+      av.usedMargin === tv.usedMargin &&
+      Math.abs(av.equity - tv.equity) < 5 &&
+      av.openPositions === 1 &&
+      adminView.positions[mu.id].length === 1,
+    { admin: av, terminal: tv },
+  );
+  const ac = await adminClosePosition(mp.id);
+  const acPos = await db.simPosition.findUniqueOrThrow({ where: { id: mp.id } });
+  check(
+    "admin close: at market, recorded as closed by Trade In Orbit",
+    acPos.status === "CLOSED" && acPos.closeReason === "ADMIN" && ac.price > 0,
+    {
+      reason: acPos.closeReason,
+      price: ac.price,
+    },
+  );
+  check("admin close: P&L settled to the balance", near(await balanceOf(mu.id), 1800.5 + ac.profitUsd), {
+    balance: await balanceOf(mu.id),
+    profit: ac.profitUsd,
+  });
+  await expectError("admin close twice is refused", () => adminClosePosition(mp.id), /already closed/);
+  const liveOf = await liveAccountsOf(user.id);
+  check(
+    "live accounts: real balances only, read from the ledger",
+    liveOf.every((a) => a.type !== "SIMULATED" && a.type !== "DEMO") &&
+      liveOf.some((a) => a.holdings.some((h) => h.assetCode === "USDT" && h.balance === 500)) &&
+      liveOf.every((a) => a.holdings.every((h) => h.assetCode !== "VUSD")),
+    liveOf,
+  );
+  const demoPage = await demoAccountsPage({ q: mu.email });
+  check(
+    "demo list finds the customer with live figures",
+    demoPage.rows.length === 1 && demoPage.rows[0].metrics.hasAccount,
   );
 
   const failed = results.filter((r) => !r.ok);

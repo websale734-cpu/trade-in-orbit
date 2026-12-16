@@ -58,6 +58,7 @@ export const REASON_LABEL: Record<string, string> = {
   TRAILING_STOP: "Trailing stop",
   EXPIRY: "Expired",
   STOP_OUT: "Stop out",
+  ADMIN: "Closed by Trade In Orbit",
 };
 
 export const STATUS_LABEL: Record<string, string> = {
