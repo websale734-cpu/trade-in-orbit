@@ -83,8 +83,8 @@ model User {
   authChallenges    AuthChallenge[]
   recoveryCodes     RecoveryCode[]
   securityEvents    SecurityEvent[]
-  kycSubmissions    KycSubmission[]      @relation("KycSubmitter")
-  kycReviews        KycSubmission[]      @relation("KycReviewer")
+  kycSubmissions    KycSubmission[]         @relation("KycSubmitter")
+  kycReviews        KycSubmission[]         @relation("KycReviewer")
   accounts          Account[]
   watchlist         WatchlistItem[]
   notifications     Notification[]
@@ -98,10 +98,10 @@ model User {
   auditLogs         AdminAuditLog[]
   priceAlerts       PriceAlert[]
   recurringBuys     RecurringBuy[]
-  rewardsEarned     ReferralReward[]     @relation("RewardReferrer")
-  rewardsReceived   ReferralReward[]     @relation("RewardReferee")
-  supportTickets    SupportTicket[]      @relation("TicketCustomer")
-  assignedTickets   SupportTicket[]      @relation("TicketAssignee")
+  rewardsEarned     ReferralReward[]        @relation("RewardReferrer")
+  rewardsReceived   ReferralReward[]        @relation("RewardReferee")
+  supportTickets    SupportTicket[]         @relation("TicketCustomer")
+  assignedTickets   SupportTicket[]         @relation("TicketAssignee")
   supportMessages   SupportMessage[]
   apiKeys           ApiKey[]
   testimonials      Testimonial[]
@@ -109,6 +109,8 @@ model User {
   simPositions      SimPosition[]
   simOrders         SimOrder[]
   simDeals          SimDeal[]
+  simCorrections    SimActivityCorrection[] @relation("SimCorrectionCustomer")
+  simCorrectionsBy  SimActivityCorrection[] @relation("SimCorrectionActor")
   tradingAlerts     TradingAlert[]
   favorites         InstrumentFavorite[]
 
@@ -408,6 +410,11 @@ model JournalEntry {
   createdAt      DateTime  @default(now()) @map("created_at")
 
   postings Posting[]
+
+  /// Corrections recorded against this entry (simulated account activity).
+  corrections   SimActivityCorrection[] @relation("SimCorrectionOf")
+  /// Set when this entry is itself the ledger posting of a correction.
+  correctionFor SimActivityCorrection?  @relation("SimCorrectionPosting")
 
   @@index([userId, createdAt(sort: Desc)])
   @@map("journal_entries")
@@ -1251,4 +1258,34 @@ model SystemHeartbeat {
   details   Json?
 
   @@map("system_heartbeats")
+}
+
+/// A correction to an item of a customer's SIMULATED account activity
+/// (Admin -> Account management). Append-only: the original journal entry is
+/// never changed. An amount correction posts a separate ledger entry for the
+/// difference (correctionEntryId); a description correction changes what the
+/// customer sees, while the original wording stays on record here.
+model SimActivityCorrection {
+  id                  String        @id @default(cuid())
+  userId              String        @map("user_id")
+  user                User          @relation("SimCorrectionCustomer", fields: [userId], references: [id], onDelete: Restrict)
+  /// The journal entry being corrected.
+  entryId             String        @map("entry_id")
+  entry               JournalEntry  @relation("SimCorrectionOf", fields: [entryId], references: [id], onDelete: Restrict)
+  /// Ledger entry that posted the difference (amount corrections only).
+  correctionEntryId   String?       @unique @map("correction_entry_id")
+  correctionEntry     JournalEntry? @relation("SimCorrectionPosting", fields: [correctionEntryId], references: [id], onDelete: Restrict)
+  previousDescription String        @map("previous_description")
+  newDescription      String        @map("new_description")
+  previousAmount      Decimal       @map("previous_amount") @db.Decimal(38, 8)
+  newAmount           Decimal       @map("new_amount") @db.Decimal(38, 8)
+  /// Why it was corrected (shown to the customer).
+  reason              String
+  actorId             String        @map("actor_id")
+  actor               User          @relation("SimCorrectionActor", fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt           DateTime      @default(now()) @map("created_at")
+
+  @@index([entryId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("sim_activity_corrections")
 }

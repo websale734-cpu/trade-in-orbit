@@ -5,6 +5,8 @@ import { requireUser } from "@/server/auth/dal";
 import { ensureTradingAccount } from "@/server/sim/core";
 import { accountSnapshot } from "@/server/sim/account";
 import { performance, statement, totals, type PeriodRow } from "@/server/sim/reports";
+import { accountVersion } from "@/server/sim/live";
+import { AccountLiveRefresh } from "@/components/trading/account-live-refresh";
 import { EmptyState, Panel, StatCard, segmentedItem, segmentedWrap } from "@/components/app/ui";
 import { LocalTime } from "@/components/ui/local-time";
 import { fmtUsd, pnlClass } from "@/components/trading/format";
@@ -32,11 +34,12 @@ export default async function TradingAccountPage({ searchParams }: PageProps<"/t
   const now = new Date();
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const recentFrom = new Date(now.getTime() - 30 * 86_400_000);
-  const [snap, tot, perf, recent] = await Promise.all([
+  const [snap, tot, perf, recent, version] = await Promise.all([
     accountSnapshot(ta),
     totals(user.id),
     performance(user.id),
     statement(ta.accountId, recentFrom, new Date(now.getTime() + 60_000)),
+    accountVersion(user.id),
   ]);
   const m = snap.metrics;
   const rows: PeriodRow[] = perf[period];
@@ -45,6 +48,7 @@ export default async function TradingAccountPage({ searchParams }: PageProps<"/t
 
   return (
     <>
+      <AccountLiveRefresh version={version.v} open={version.open} />
       <section aria-label="Account overview" className="grid gap-4 sm:grid-cols-2 sm:gap-6 xl:grid-cols-4">
         <StatCard
           label="Account balance"
@@ -87,7 +91,7 @@ export default async function TradingAccountPage({ searchParams }: PageProps<"/t
           value={fmtUsd(tot.realizedNet, { sign: true })}
           valueClassName={pnlClass(tot.realizedNet)}
           icon={<TrendingUp className="h-4 w-4" />}
-          hint={`After ${fmtUsd(tot.commissions)} commission${winRate === null ? "" : ` · ${winRate}% winning closes`}`}
+          hint={`After ${fmtUsd(tot.commissions)} commission${winRate === null ? "" : ` · ${winRate}% winning closes`}${tot.tradeCorrections ? ` · trade corrections ${fmtUsd(tot.tradeCorrections, { sign: true })} (shown separately)` : ""}`}
         />
         <StatCard
           label="Unrealised profit/loss"
@@ -147,6 +151,15 @@ export default async function TradingAccountPage({ searchParams }: PageProps<"/t
                 <span className="tabular hidden text-right text-xs text-muted sm:block">
                   {r.closes} close{r.closes === 1 ? "" : "s"}
                 </span>
+                {r.corrections !== 0 && (
+                  <span className="col-span-full -mt-1 text-right text-xs text-subtle" data-testid="period-correction">
+                    Trade corrections by Trade In Orbit:{" "}
+                    <span className={cn("tabular", pnlClass(r.corrections))}>
+                      {fmtUsd(r.corrections, { sign: true })}
+                    </span>{" "}
+                    (not included above)
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -201,10 +214,27 @@ export default async function TradingAccountPage({ searchParams }: PageProps<"/t
                   <li
                     key={`${l.reference}-${l.at}`}
                     className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3"
+                    data-ref={l.ref}
                   >
                     <span className="min-w-0">
-                      <span className="font-medium">{l.kind}</span>
+                      <span className="flex flex-wrap items-center gap-2 font-medium">
+                        {l.kind}
+                        {l.status !== "Completed" && (
+                          <span className="rounded-full bg-warn/15 px-2 py-0.5 text-[11px] font-semibold text-warn">
+                            {l.status}
+                          </span>
+                        )}
+                      </span>
                       <span className="block truncate text-xs text-muted">{l.description}</span>
+                      {l.reason && <span className="block text-xs text-subtle">Reason: {l.reason}</span>}
+                      {l.correction && (
+                        <span className="block text-xs text-subtle">
+                          {l.correctedAmount !== l.amount && <>Amount corrected to {fmtUsd(l.correctedAmount)}. </>}
+                          {l.originalDescription && <>Originally &ldquo;{l.originalDescription}&rdquo;. </>}
+                          Reason: {l.correction.reason}
+                        </span>
+                      )}
+                      <span className="block text-[11px] text-subtle">Ref {l.ref}</span>
                     </span>
                     <span className="text-right">
                       <span className={cn("tabular block font-medium", pnlClass(l.amount))}>

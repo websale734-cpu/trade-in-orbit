@@ -74,6 +74,7 @@ function customerWhere(q: string | undefined): Prisma.UserWhereInput {
             { email: { contains: s, mode: "insensitive" } },
             { name: { contains: s, mode: "insensitive" } },
             { id: s },
+            { tradingAccount: { id: s } },
           ],
         }
       : {}),

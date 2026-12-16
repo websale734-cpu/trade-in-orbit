@@ -28,7 +28,14 @@ import { runEngine } from "@/server/sim/processor";
 import { adjustSimBalance, setTradingStatus, tradingOverview, simAdjustments } from "@/server/sim/admin";
 import { performance, totals, statement, statementCsv, closedTradesBetween, closedTrades } from "@/server/sim/reports";
 import { marketDataStatus } from "@/server/market-data";
-import { liveState } from "@/server/sim/live";
+import { accountVersion, liveState } from "@/server/sim/live";
+import {
+  addSimActivity,
+  correctSimActivity,
+  correctSimTrade,
+  correctableTrades,
+  editSimFigure,
+} from "@/server/sim/account-admin";
 
 {
   const url = process.env.DATABASE_URL ?? "";
@@ -1023,6 +1030,386 @@ async function main() {
     "demo list finds the customer with live figures",
     demoPage.rows.length === 1 && demoPage.rows[0].metrics.hasAccount,
   );
+
+  // ---- 21. Admin -> Account management (every figure on Account & Statements, activity, corrections).
+  {
+    const cu = await mkUser("acctmgmt");
+    const A = { id: admin.id, name: "Admin" };
+    const cta = await ensureTradingAccount(cu.id);
+    const lines = async () =>
+      (await statement(cta.accountId, new Date(Date.now() - 3_600_000), new Date(Date.now() + 60_000))).lines;
+    const v0 = (await accountVersion(cu.id)).v;
+    const e1 = await editSimFigure({
+      actor: A,
+      userId: cu.id,
+      field: "balance",
+      mode: "set",
+      value: "5,000",
+      reason: "Fund test",
+    });
+    check("figure: set balance 0 -> 5000 is a 5000 credit", e1.amount === 5000 && e1.next === 5000, e1);
+    check(
+      "account version changes after an admin edit (customer page re-renders)",
+      (await accountVersion(cu.id)).v !== v0,
+    );
+    const e2 = await editSimFigure({
+      actor: A,
+      userId: cu.id,
+      field: "available",
+      mode: "increase",
+      value: "250",
+      reason: "Increase test",
+    });
+    const e3 = await editSimFigure({
+      actor: A,
+      userId: cu.id,
+      field: "balance",
+      mode: "decrease",
+      value: "50",
+      reason: "Decrease test",
+    });
+    check("figure: increase / decrease post +250 / -50", e2.amount === 250 && e3.amount === -50 && e3.next === 5200, {
+      e2,
+      e3,
+    });
+    const volBefore = (await totals(cu.id)).volumeUsd;
+    const cpos = (
+      await openPosition({
+        userId: cu.id,
+        symbol: "BTCUSD",
+        side: "BUY",
+        lots: 0.02,
+        durationSec: null,
+        idempotencyKey: key(),
+      })
+    ).position;
+    const eq = await editSimFigure({
+      actor: A,
+      userId: cu.id,
+      field: "equity",
+      mode: "set",
+      value: "6000",
+      reason: "Equity target test",
+    });
+    const snapEq = (await accountSnapshot(cta)).metrics;
+    check(
+      "figure: set equity 6000 credits the difference (floating P/L at live prices)",
+      eq.figureAfter === 6000 && Math.abs(snapEq.equity - 6000) < 25,
+      { eq, equityNow: snapEq.equity },
+    );
+    const fm = await editSimFigure({
+      actor: A,
+      userId: cu.id,
+      field: "freeMargin",
+      mode: "set",
+      value: "4000",
+      reason: "Free margin target",
+    });
+    const snapFm = (await accountSnapshot(cta)).metrics;
+    check("figure: set free margin 4000", fm.figureAfter === 4000 && Math.abs(snapFm.freeMargin - 4000) < 25, {
+      fm,
+      freeNow: snapFm.freeMargin,
+    });
+    const av2 = await editSimFigure({
+      actor: A,
+      userId: cu.id,
+      field: "available",
+      mode: "set",
+      value: "0",
+      reason: "Available to zero",
+    });
+    const snapAv = (await accountSnapshot(cta)).metrics;
+    check(
+      "figure: set available funds to 0 leaves exactly the margin",
+      snapAv.available === 0 && av2.figureAfter === 0,
+      snapAv,
+    );
+    await expectError(
+      "figure: can't take money held as margin",
+      () =>
+        editSimFigure({
+          actor: A,
+          userId: cu.id,
+          field: "balance",
+          mode: "decrease",
+          value: "1",
+          reason: "Below margin",
+        }),
+      /held as margin/,
+    );
+    await expectError(
+      "figure: same value is refused",
+      () =>
+        editSimFigure({ actor: A, userId: cu.id, field: "available", mode: "set", value: "0", reason: "Same value" }),
+      /already/,
+    );
+    await expectError(
+      "figure: a reason is required",
+      () => editSimFigure({ actor: A, userId: cu.id, field: "balance", mode: "increase", value: "1", reason: "x" }),
+      /reason/i,
+    );
+    await editSimFigure({
+      actor: A,
+      userId: cu.id,
+      field: "balance",
+      mode: "increase",
+      value: "3000",
+      reason: "Top up",
+    });
+
+    // Activity
+    const fund = await addSimActivity({
+      actor: A,
+      userId: cu.id,
+      kind: "funding",
+      amount: "1000",
+      description: "Practice funds",
+      reason: "Funding test",
+    });
+    const wd = await addSimActivity({
+      actor: A,
+      userId: cu.id,
+      kind: "withdrawal",
+      amount: "200",
+      description: "Practice withdrawal",
+      reason: "Withdrawal test",
+    });
+    await expectError(
+      "activity: adjustment needs a direction",
+      () =>
+        addSimActivity({
+          actor: A,
+          userId: cu.id,
+          kind: "adjustment",
+          amount: "5",
+          description: "Adj",
+          reason: "No direction",
+        }),
+      /adds or removes/,
+    );
+    const adj = await addSimActivity({
+      actor: A,
+      userId: cu.id,
+      kind: "adjustment",
+      direction: "debit",
+      amount: "10",
+      description: "Small fix",
+      reason: "Adjustment test",
+    });
+    let ls = await lines();
+    const lf = ls.find((l) => l.reference === fund.entryId);
+    const lw = ls.find((l) => l.reference === wd.entryId);
+    check(
+      "activity: funding / withdrawal / adjustment shown with type, ref, balance and status",
+      lf?.kind === "Funding (simulated)" &&
+        lf.amount === 1000 &&
+        lf.status === "Completed" &&
+        lf.ref.length === 8 &&
+        lw?.kind === "Withdrawal (simulated)" &&
+        lw.amount === -200 &&
+        lw.balance === wd.next &&
+        ls.find((l) => l.reference === adj.entryId)?.amount === -10,
+      { lf, lw },
+    );
+    const origEntry = await db.journalEntry.findUniqueOrThrow({
+      where: { id: fund.entryId },
+      include: { postings: true },
+    });
+    const balBeforeCorr = await balanceOf(cu.id);
+    const c1 = await correctSimActivity({
+      actor: A,
+      userId: cu.id,
+      entryId: fund.entryId,
+      amount: "800",
+      reason: "Wrong amount entered",
+    });
+    check(
+      "correction: 1000 -> 800 posts a -200 correction",
+      c1.newAmount === 800 && near(await balanceOf(cu.id), balBeforeCorr - 200),
+      c1,
+    );
+    const c2 = await correctSimActivity({
+      actor: A,
+      userId: cu.id,
+      entryId: fund.entryId,
+      description: "Practice funds (December)",
+      reason: "Clearer wording",
+    });
+    check(
+      "correction: description only moves no money",
+      c2.correctionEntryId === null && near(await balanceOf(cu.id), balBeforeCorr - 200),
+    );
+    ls = await lines();
+    const lf2 = ls.find((l) => l.reference === fund.entryId)!;
+    const corrLine = ls.find((l) => l.reference === c1.correctionEntryId);
+    check(
+      "correction: original kept, marked Corrected, new wording + original shown, correction is its own line",
+      lf2.amount === 1000 &&
+        lf2.correctedAmount === 800 &&
+        lf2.status === "Corrected" &&
+        lf2.description === "Practice funds (December)" &&
+        lf2.originalDescription === "Practice funds" &&
+        corrLine?.kind === "Correction" &&
+        corrLine.amount === -200 &&
+        corrLine.reason === "Wrong amount entered",
+      { lf2, corrLine },
+    );
+    const origAfter = await db.journalEntry.findUniqueOrThrow({
+      where: { id: fund.entryId },
+      include: { postings: true },
+    });
+    check(
+      "correction: the original ledger entry is unchanged",
+      origAfter.description === origEntry.description &&
+        origAfter.postings.every((p, i) => p.amount.equals(origEntry.postings[i].amount)),
+    );
+    await expectError(
+      "correction of a correction is refused",
+      () =>
+        correctSimActivity({
+          actor: A,
+          userId: cu.id,
+          entryId: c1.correctionEntryId!,
+          amount: "1",
+          reason: "Nested test",
+        }),
+      /Correct the original/,
+    );
+    const rev = await correctSimActivity({
+      actor: A,
+      userId: cu.id,
+      entryId: wd.entryId,
+      amount: "0",
+      reason: "Withdrawal reversed",
+    });
+    ls = await lines();
+    check(
+      "correction: amount 0 reverses the record",
+      rev.newAmount === 0 && ls.find((l) => l.reference === wd.entryId)?.status === "Reversed",
+    );
+    await expectError(
+      "corrections are append-only (database)",
+      () => db.simActivityCorrection.update({ where: { id: c1.correctionId }, data: { reason: "tamper" } }),
+      /append-only/,
+    );
+
+    // Positions: admin partial close, then trade correction.
+    const pc = await adminClosePosition(cpos.id, 0.01);
+    const after = await db.simPosition.findUniqueOrThrow({ where: { id: cpos.id } });
+    check(
+      "admin partial close: 0.01 of 0.02 closed, rest stays open",
+      pc.closedLots === 0.01 && after.status === "OPEN" && Number(after.lots) === 0.01,
+      {
+        closed: pc.closedLots,
+        left: Number(after.lots),
+      },
+    );
+    const tradeEntry = await db.simDeal.findFirstOrThrow({
+      where: { positionId: cpos.id, entry: "OUT", entryId: { not: null } },
+    });
+    await expectError(
+      "trading results (commission/profit) can't be edited",
+      () =>
+        correctSimActivity({
+          actor: A,
+          userId: cu.id,
+          entryId: tradeEntry.entryId!,
+          amount: "0",
+          reason: "Edit trade",
+        }),
+      /Trading results/,
+    );
+    const totBefore = await totals(cu.id);
+    const tc = await correctSimTrade({
+      actor: A,
+      userId: cu.id,
+      positionId: cpos.id,
+      direction: "credit",
+      amount: "25",
+      reason: "Settlement fix",
+    });
+    const totAfter = await totals(cu.id);
+    const perfNow = await performance(cu.id);
+    check(
+      "trade correction: separate line; realised P/L, volume and trade counts unchanged",
+      totAfter.realizedNet === totBefore.realizedNet &&
+        totAfter.volumeUsd === totBefore.volumeUsd &&
+        totAfter.closes === totBefore.closes &&
+        totAfter.tradeCorrections === 25 &&
+        perfNow.daily[0]?.corrections === 25 &&
+        tc.amount === 25,
+      { totBefore, totAfter, today: perfNow.daily[0] },
+    );
+    check(
+      "trading volume comes only from trades (admin edits add none)",
+      totAfter.volumeUsd > volBefore && near(totAfter.volumeUsd, totBefore.volumeUsd),
+    );
+    const openOnly = (
+      await openPosition({
+        userId: cu.id,
+        symbol: "BTCUSD",
+        side: "SELL",
+        lots: 0.01,
+        durationSec: null,
+        idempotencyKey: key(),
+      })
+    ).position;
+    await expectError(
+      "trade correction needs a closed trade",
+      () =>
+        correctSimTrade({
+          actor: A,
+          userId: cu.id,
+          positionId: openOnly.id,
+          direction: "credit",
+          amount: "1",
+          reason: "Open trade",
+        }),
+      /closed trades/,
+    );
+    const ct = await correctableTrades(cu.id);
+    check(
+      "correctable trades list the closed trade",
+      ct.some((t) => t.id === cpos.id),
+    );
+
+    // Statement and ledger consistency.
+    const stNow = await statement(cta.accountId, new Date(Date.now() - 3_600_000), new Date(Date.now() + 60_000));
+    check(
+      "statement summary: funding, withdrawals, corrections, trade corrections",
+      stNow.summary.funding === 1000 &&
+        stNow.summary.withdrawals === -200 &&
+        stNow.summary.corrections === 0 &&
+        stNow.summary.tradeCorrections === 25,
+      stNow.summary,
+    );
+    const csvNow = statementCsv(
+      "Sim acctmgmt",
+      new Date(Date.now() - 3_600_000),
+      new Date(Date.now() + 60_000),
+      stNow,
+      [],
+    );
+    check(
+      "statement CSV: types, references, status and correction reasons",
+      /Funding \(simulated\)/.test(csvNow) &&
+        /Corrected/.test(csvNow) &&
+        /Trade correction/.test(csvNow) &&
+        /Reason: Wrong amount entered/.test(csvNow),
+    );
+    const la = await db.ledgerAccount.findUniqueOrThrow({
+      where: { accountId_assetCode: { accountId: cta.accountId, assetCode: "VUSD" } },
+    });
+    const sum = await db.posting.aggregate({ where: { ledgerAccountId: la.id }, _sum: { amount: true } });
+    const lastLine = stNow.lines[stNow.lines.length - 1];
+    check(
+      "one balance: ledger balance = sum of postings = statement closing = terminal balance",
+      la.balance.equals(sum._sum.amount!) &&
+        near(stNow.closing, Number(la.balance)) &&
+        near(lastLine.balance, await balanceOf(cu.id)),
+      { ledger: Number(la.balance), closing: stNow.closing },
+    );
+  }
 
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);

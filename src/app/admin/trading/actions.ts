@@ -120,10 +120,21 @@ export async function closeSimPosition(_p: FormState | undefined, fd: FormData):
       .object({
         positionId: z.string().min(10).max(40),
         reason: z.string().trim().min(5, "Give a reason (at least 5 characters).").max(500),
+        lots: z
+          .string()
+          .trim()
+          .regex(/^(d+(.d+)?)?$/, "Enter the lots to close, e.g. 0.05, or leave it empty to close it all.")
+          .optional(),
       })
-      .safeParse({ positionId: fd.get("positionId"), reason: fd.get("reason") });
+      .safeParse({
+        positionId: fd.get("positionId"),
+        reason: fd.get("reason"),
+        lots: (fd.get("lots") as string | null) ?? undefined,
+      });
     if (!d.success) return { error: d.error.issues[0].message };
-    const r = await adminClosePosition(d.data.positionId);
+    const lots = d.data.lots ? Number(d.data.lots) : undefined;
+    if (lots !== undefined && !(lots > 0)) return { error: "Enter more than 0 lots." };
+    const r = await adminClosePosition(d.data.positionId, lots);
     await audit(
       admin,
       "trading.close_position",
@@ -147,7 +158,7 @@ export async function closeSimPosition(_p: FormState | undefined, fd: FormData):
     }).catch(() => {});
     revalidatePath(`/admin/trading-accounts/${r.userId}`);
     return {
-      message: `Closed ${r.symbol} at ${r.price.toFixed(r.digits)}: ${r.profitUsd < 0 ? "-" : ""}${money(Math.abs(r.profitUsd))}.`,
+      message: `Closed ${r.closedLots} lots of ${r.symbol} at ${r.price.toFixed(r.digits)}: ${r.profitUsd < 0 ? "-" : ""}${money(Math.abs(r.profitUsd))}.`,
     };
   } catch (err) {
     return failure(err);

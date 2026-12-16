@@ -4,7 +4,14 @@ import { getSession } from "../auth/session";
 import { nextOnboardingStep } from "../auth/dal";
 import { rateLimit } from "../rate-limit";
 import { metricsFrom, simBalance, valuePositions, type AccountMetrics, type PositionView } from "./account";
-import { allInstruments, ensureTradingAccount, pricedQuotes, tradingSettings, type PricedQuote } from "./core";
+import {
+  SIM_ASSET,
+  allInstruments,
+  ensureTradingAccount,
+  pricedQuotes,
+  tradingSettings,
+  type PricedQuote,
+} from "./core";
 import type { SimOrderType, TradingAccountStatus } from "@/generated/prisma/client";
 
 /** Signed-in, fully onboarded customer for the trading API routes (JSON errors, no redirects). */
@@ -110,4 +117,29 @@ export async function liveState(userId: string, focus: string | null): Promise<L
     accountStatus: ta.status,
     tradingEnabled: settings.enabled,
   };
+}
+
+/**
+ * A cheap fingerprint of everything on the customer's Account & Statements page
+ * that changes without a price move: the latest balance movement (trades,
+ * admin credits/debits, corrections), open positions, activity corrections and
+ * the account's settings. The page polls it and re-renders when it changes, so
+ * changes made in Admin -> Account management show without a manual refresh.
+ */
+export async function accountVersion(userId: string) {
+  const ta = await db.tradingAccount.findUnique({
+    where: { userId },
+    select: { id: true, accountId: true, status: true, updatedAt: true },
+  });
+  if (!ta) return { v: "none", open: 0 };
+  const [last, open, corr] = await Promise.all([
+    db.posting.findFirst({
+      where: { ledgerAccount: { accountId: ta.accountId, assetCode: SIM_ASSET } },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    }),
+    db.simPosition.count({ where: { tradingAccountId: ta.id, status: "OPEN" } }),
+    db.simActivityCorrection.findFirst({ where: { userId }, orderBy: { createdAt: "desc" }, select: { id: true } }),
+  ]);
+  return { v: [last?.id ?? "-", open, corr?.id ?? "-", ta.status, ta.updatedAt.getTime()].join(":"), open };
 }

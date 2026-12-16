@@ -1,11 +1,12 @@
 import { getSession } from "@/server/auth/session";
 import { can, isStaff } from "@/server/admin/rbac";
 import { demoMetricsFor } from "@/server/sim/manager";
+import { totals } from "@/server/sim/reports";
 
 /**
  * Live figures for Admin -> Trading accounts (polled every few seconds).
  *   ?users=id1,id2,...   metrics for a page of customers
- *   ?user=id             metrics + open positions for one customer
+ *   ?user=id             metrics + open positions + trading totals for one customer
  * Admins only (trading.manage, 2FA on). Read-only: changes go through Server Actions.
  */
 export const dynamic = "force-dynamic";
@@ -24,8 +25,10 @@ export async function GET(req: Request) {
   if (ids.length === 0 || ids.length > 100 || !ids.every((i) => ID.test(i)))
     return Response.json({ error: "Invalid request." }, { status: 400 });
   try {
-    const data = await demoMetricsFor(ids, { withPositions: !!one });
-    return Response.json(data, { headers: { "Cache-Control": "no-store" } });
+    const [data, tot] = await Promise.all([demoMetricsFor(ids, { withPositions: !!one }), one ? totals(one) : null]);
+    return Response.json(tot && one ? { ...data, totals: { [one]: tot } } : data, {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (err) {
     console.error("[api/admin/trading-accounts]", err);
     return Response.json({ error: "Figures unavailable right now." }, { status: 503 });

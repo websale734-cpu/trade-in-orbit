@@ -57,7 +57,7 @@ export default async function TradingAccountsPage({ searchParams }: PageProps<"/
         <input
           name="q"
           defaultValue={q}
-          placeholder="Name, email or customer ID"
+          placeholder="Name, email, customer or trading account ID"
           className={cn(adminInput, "flex-1")}
         />
         <label className="flex items-center gap-1.5 text-xs text-muted">

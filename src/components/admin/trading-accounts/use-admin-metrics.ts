@@ -3,10 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DemoMetrics } from "@/server/sim/manager";
 import type { PositionView } from "@/server/sim/account";
+import type { totals } from "@/server/sim/reports";
+
+export type TradingTotals = Awaited<ReturnType<typeof totals>>;
 
 export type AdminLive = {
   metrics: Record<string, DemoMetrics>;
   positions: Record<string, PositionView[]>;
+  /** Trading totals (volume, realised P/L, trade corrections); single-customer requests only. */
+  totals?: Record<string, TradingTotals>;
   at: number;
 };
 

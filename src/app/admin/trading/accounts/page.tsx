@@ -99,7 +99,7 @@ export default async function AdminTradingAccounts({ searchParams }: PageProps<"
           <>
             To set a balance, close positions or change trading permission, use{" "}
             <Link href="/admin/trading-accounts" className="underline">
-              Trading accounts
+              Account management
             </Link>
             .
           </>

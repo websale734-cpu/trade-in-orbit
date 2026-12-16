@@ -503,13 +503,30 @@ export async function closePosition(input: { userId: string; positionId: string;
  * at a price staff choose. Recorded with reason ADMIN so the customer sees it
  * was closed by Trade In Orbit.
  */
-export async function adminClosePosition(positionId: string) {
+export async function adminClosePosition(positionId: string, closeLots?: number) {
   const pos = await db.simPosition.findUnique({ where: { id: positionId }, include: { instrument: true } });
   if (!pos) throw new TradingError("Position not found.", "NOT_FOUND");
   if (pos.status !== "OPEN") throw new TradingError("This position is already closed.");
+  let lots: Dec | undefined;
+  if (closeLots !== undefined && closeLots < Number(pos.lots)) {
+    const i = pos.instrument;
+    const err = lotsError(closeLots, {
+      minLots: Number(i.minLots),
+      maxLots: Number(pos.lots),
+      lotStep: Number(i.lotStep),
+    });
+    if (err) throw new TradingError(err);
+    const left = Number(pos.lots) - closeLots;
+    if (left > 0 && left < Number(i.minLots) - 1e-12)
+      throw new TradingError(
+        `The remaining volume would be below the minimum of ${i.minLots} lots. Close the whole position instead.`,
+      );
+    lots = new D(closeLots);
+  }
   const { q, rate } = await executionQuote(pos.instrument, "close");
   const result = await settleClose({
     positionId: pos.id,
+    lots,
     price: closeSidePrice(pos.side, q),
     rate,
     reason: "ADMIN",
