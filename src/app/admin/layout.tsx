@@ -20,6 +20,7 @@ const SECTIONS: { href: string; label: string; perm: Permission }[] = [
   { href: "/admin/transactions", label: "Transactions", perm: "transactions.view" },
   { href: "/admin/trading", label: "Trading (simulated)", perm: "trading.view" },
   { href: "/admin/trading-accounts", label: "Account management", perm: "trading.manage" },
+  { href: "/admin/referrals", label: "Referrals & tiers", perm: "referrals.manage" },
   { href: "/admin/support", label: "Support inbox", perm: "support.manage" },
   { href: "/admin/listings", label: "Listing requests", perm: "listings.view" },
   { href: "/admin/wallets", label: "Deposit wallets", perm: "settings.manage" },

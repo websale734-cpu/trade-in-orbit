@@ -238,6 +238,13 @@ const zh = {
       risk: "风险披露",
       submit: "创建账户",
       haveAccount: "已经有账户了？",
+      referral: "推荐码（可选）",
+      referralHint: "有朋友给你的推荐码吗？你将获得交易手续费的欢迎折扣。注册后无法添加或更改。",
+      referralSkip: "跳过",
+      referralAdd: "我有推荐码",
+      referralChecking: "正在检查…",
+      referralValid: "推荐人：{name} — {tier}",
+      referralInvalid: "找不到该推荐码。请检查或点击跳过。",
     },
     login: {
       title: "欢迎回来",

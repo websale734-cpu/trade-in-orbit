@@ -6,8 +6,9 @@ import { Field, FormMessage, SubmitButton } from "@/components/ui/form";
 import { PasswordField } from "@/components/auth/password-field";
 import { useI18n } from "@/i18n/client";
 import { register } from "../actions";
+import { ReferralField } from "./referral-field";
 
-export function RegisterForm() {
+export function RegisterForm({ referralCode = "" }: { referralCode?: string }) {
   const { dict } = useI18n();
   const t = dict.auth.register;
   const [state, action] = useActionState(register, undefined);
@@ -36,6 +37,7 @@ export function RegisterForm() {
         error={fe.email}
       />
       <PasswordField label={t.password} hint={t.passwordHint} error={fe.password} meter autoComplete="new-password" />
+      <ReferralField initial={state?.values?.referralCode ?? referralCode} error={fe.referralCode} t={t} />
 
       <div>
         <label className="flex cursor-pointer items-start gap-3 text-sm text-muted">

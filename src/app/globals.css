@@ -116,6 +116,9 @@
   --animate-float: float 8s ease-in-out infinite;
   --animate-fade-up: fade-up 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   --animate-pulse-soft: pulse-soft 2.4s ease-in-out infinite;
+  --animate-shimmer: shimmer 6s linear infinite;
+  --animate-leader-in: leader-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-trophy: trophy-glow 2.8s ease-in-out infinite;
 }
 
 @keyframes marquee {
@@ -184,6 +187,36 @@
   }
   to {
     background-color: transparent;
+  }
+}
+/* Referral leaderboard banner: a light sweep across the card and each name sliding in. */
+@keyframes shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+@keyframes leader-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes trophy-glow {
+  0%,
+  100% {
+    transform: rotate(-6deg) scale(1);
+    filter: drop-shadow(0 0 0 transparent);
+  }
+  50% {
+    transform: rotate(6deg) scale(1.08);
+    filter: drop-shadow(0 0 10px var(--glow-violet));
   }
 }
 @keyframes draw {

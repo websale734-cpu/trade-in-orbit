@@ -278,6 +278,13 @@ const fr = {
       risk: "Avertissement sur les risques",
       submit: "Créer un compte",
       haveAccount: "Vous avez déjà un compte ?",
+      referral: "Code de parrainage (facultatif)",
+      referralHint: "Un ami vous a donné un code ? Vous bénéficierez d'une remise de bienvenue sur les frais de trading. Il ne peut pas être ajouté ni modifié après l'inscription.",
+      referralSkip: "Passer",
+      referralAdd: "J'ai un code de parrainage",
+      referralChecking: "Vérification…",
+      referralValid: "Parrainé par {name} — {tier}",
+      referralInvalid: "Code introuvable. Vérifiez-le ou appuyez sur Passer.",
     },
     login: {
       title: "Bon retour",

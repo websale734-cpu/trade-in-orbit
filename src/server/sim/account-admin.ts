@@ -489,8 +489,8 @@ export async function customerAuditLog(userId: string, take = 100) {
       id: r.id,
       at: r.createdAt.toISOString(),
       action: r.action,
-      admin: r.actor.name,
-      adminEmail: r.actor.email,
+      admin: r.actor?.name ?? "System",
+      adminEmail: r.actor?.email ?? "",
       previous: str("previous") ?? str("previousBalance") ?? str("previousAmount") ?? str("from"),
       next: str("new") ?? str("newBalance") ?? str("newAmount") ?? str("to") ?? str("status"),
       summary:

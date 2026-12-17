@@ -6,7 +6,8 @@ import { notify } from "./notify/notifications";
 import { notifyDecision } from "./notify/decisions";
 import { coinNetworks } from "@/config/funding";
 import { getSettings } from "./settings";
-import { maybeAwardReferral } from "./rewards";
+import { syncReferral } from "./referrals";
+import { checkTierUpgrade, depositUsdNow } from "./tiers";
 import { getDepositWallets, walletKey } from "./wallets";
 import { Prisma, type Deposit, type DepositStatus, type User } from "@/generated/prisma/client";
 
@@ -103,6 +104,9 @@ export async function createDeposit(input: {
 
 /** Approve a pending deposit and credit it exactly once (double clicks are harmless). Null if no longer pending. */
 export async function completeDeposit(depositId: string) {
+  // USD value at approval, for account tiers (looked up before the transaction).
+  const pending = await db.deposit.findUnique({ where: { id: depositId }, select: { assetCode: true, amount: true, sandbox: true } });
+  const usdValue = pending && !pending.sandbox ? await depositUsdNow(pending.assetCode, pending.amount) : null;
   const result = await db.$transaction(async (tx) => {
     // Crypto only: a legacy cash (bank/card/mobile money) deposit can be rejected but never credited.
     const claimed = await tx.deposit.updateMany({
@@ -135,12 +139,15 @@ export async function completeDeposit(depositId: string) {
         { ledgerAccountId: fees.id, assetCode: d.assetCode, amount: d.fee },
       ],
     });
-    await tx.deposit.update({ where: { id: d.id }, data: { entryId: entry.id } });
+    await tx.deposit.update({ where: { id: d.id }, data: { entryId: entry.id, usdValue } });
     return d;
   }, TX);
   if (result) {
-    // A first qualifying deposit may unlock referral bonuses (idempotent).
-    await maybeAwardReferral(result.userId).catch((err) => console.error("[referral]", err));
+    // A first approved deposit may qualify a referral, and deposits can raise the tier (both idempotent).
+    if (!result.sandbox) {
+      await syncReferral(result.userId).catch((err) => console.error("[referral]", err));
+      await checkTierUpgrade(result.userId).catch((err) => console.error("[tiers]", err));
+    }
     await notifyDecision(result.userId, {
       kind: "DEPOSIT_APPROVED",
       amount: result.amount.minus(result.fee).toString(),

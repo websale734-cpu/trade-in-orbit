@@ -20,6 +20,9 @@ import { PageHeader, PageStack, Panel } from "@/components/app/ui";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { requireUser } from "@/server/auth/dal";
 import { getDictionary } from "@/i18n/server";
+import { tierStatus } from "@/server/tiers";
+import { TierBadge } from "@/components/tiers/tier-badge";
+import { TierProgress } from "@/components/tiers/tier-progress";
 
 export const metadata: Metadata = { title: "More" };
 
@@ -43,7 +46,7 @@ const GROUPS = [
       },
       { href: "/recurring", label: "Recurring buys", hint: "Buy on a schedule", icon: Repeat },
       { href: "/alerts", label: "Price alerts", hint: "Get notified at your price", icon: BellRing },
-      { href: "/rewards", label: "Rewards", hint: "Referrals and fee tiers", icon: Gift },
+      { href: "/rewards", label: "Rewards", hint: "Referrals, tiers and leaderboard", icon: Gift },
       { href: "/settings/api", label: "API keys", hint: "For advanced traders", icon: KeyRound },
     ],
   },
@@ -59,11 +62,34 @@ const GROUPS = [
 ];
 
 export default async function MorePage() {
-  await requireUser("/more");
-  const dict = await getDictionary();
+  const { user } = await requireUser("/more");
+  const [dict, tier] = await Promise.all([getDictionary(), tierStatus(user.id)]);
+  const initials = user.name
+    .split(/s+/)
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
   return (
     <PageStack>
       <PageHeader title="More" subtitle="Everything else in one place: money tools, settings and help." />
+      <Panel aria-label="Profile">
+        <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:items-center">
+          <div className="flex min-w-0 items-center gap-4" data-testid="profile-card">
+            <span className="bg-brand grid h-14 w-14 shrink-0 place-items-center rounded-full text-lg font-semibold text-white">
+              {initials}
+            </span>
+            <span className="min-w-0">
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="truncate text-lg font-semibold">{user.name}</span>
+                <TierBadge level={tier.level} name={tier.tier.name} />
+              </span>
+              <span className="block truncate text-sm text-muted">{user.email}</span>
+            </span>
+          </div>
+          <TierProgress status={tier} compact />
+        </div>
+      </Panel>
       <div className="grid gap-4 sm:gap-6 md:grid-cols-2 xl:grid-cols-3">
         {GROUPS.map((g) => (
           <Panel key={g.title} title={g.title} bodyClassName="-mx-3">

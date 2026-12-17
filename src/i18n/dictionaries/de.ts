@@ -273,6 +273,13 @@ const de = {
       risk: "Risikohinweise gelesen",
       submit: "Konto erstellen",
       haveAccount: "Hast du bereits ein Konto?",
+      referral: "Empfehlungscode (optional)",
+      referralHint: "Du hast einen Code von einem Freund? Du erhältst einen Willkommensrabatt auf Handelsgebühren. Er kann nach der Registrierung nicht hinzugefügt oder geändert werden.",
+      referralSkip: "Überspringen",
+      referralAdd: "Ich habe einen Empfehlungscode",
+      referralChecking: "Wird geprüft…",
+      referralValid: "Empfohlen von {name} — {tier}",
+      referralInvalid: "Diesen Code haben wir nicht gefunden. Prüfe ihn oder tippe auf Überspringen.",
     },
     login: {
       title: "Willkommen zurück",

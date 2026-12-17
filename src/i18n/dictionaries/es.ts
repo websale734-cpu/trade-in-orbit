@@ -274,6 +274,13 @@ const es = {
       risk: "Divulgación de riesgos",
       submit: "Crear cuenta",
       haveAccount: "¿Ya tienes una cuenta?",
+      referral: "Código de referido (opcional)",
+      referralHint: "¿Tienes un código de un amigo? Obtendrás un descuento de bienvenida en las comisiones de trading. No se puede añadir ni cambiar después del registro.",
+      referralSkip: "Omitir",
+      referralAdd: "Tengo un código de referido",
+      referralChecking: "Comprobando…",
+      referralValid: "Referido por {name} — {tier}",
+      referralInvalid: "No encontramos ese código. Revísalo o pulsa Omitir.",
     },
     login: {
       title: "Bienvenido de nuevo",

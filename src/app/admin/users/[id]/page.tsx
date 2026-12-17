@@ -10,6 +10,7 @@ import { ADMIN_LABELS } from "@/server/ledger";
 import { cn } from "@/lib/utils";
 import { adjustUserBalance, correctUserAdjustment, decideKyc, setUserRole, setUserStatus } from "../../actions";
 import { SimTradingSection } from "./sim-trading-section";
+import { ReferralsSection } from "./referrals-section";
 
 export const metadata = { title: "User" };
 
@@ -221,6 +222,7 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
   const jump = [
     ["#balances", "Balances"],
     ...(can(admin, "trading.view") ? [["#trading", "Simulated trading"]] : []),
+    ...(u.role === "USER" ? [["#referrals", "Referrals & tier"]] : []),
     ["#details", "Account & KYC"],
     ["#history", "History"],
     ...(showInternal ? [["#audit", "Adjustment log"]] : []),
@@ -478,6 +480,8 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
           canManage={can(admin, "trading.manage")}
         />
       )}
+
+      <ReferralsSection userId={u.id} canManage={can(admin, "referrals.manage")} />
 
       <div id="details" className="grid scroll-mt-6 gap-6 lg:grid-cols-2">
         <Section title="Account details">
@@ -763,7 +767,7 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
                     <li key={r.id} className="py-3">
                       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                         <span className="font-semibold">
-                          {typeof d.adminName === "string" ? d.adminName : r.actor.name}
+                          {typeof d.adminName === "string" ? d.adminName : (r.actor?.name ?? "System")}
                           <span className="ml-2 font-mono text-xs font-normal text-muted">{r.action}</span>
                         </span>
                         <span className={cn("tabular font-semibold", amount.startsWith("-") ? "text-down" : "text-up")}>

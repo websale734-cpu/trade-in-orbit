@@ -14,7 +14,9 @@ import { consumeRecoveryCode, verifyAndConsumeTotp } from "@/server/auth/totp";
 import { logSecurityEvent } from "@/server/auth/security-log";
 import { postAuthDestination } from "@/server/auth/dal";
 import { passwordChangedEmail, sendEmail } from "@/server/notify/email";
-import { attachReferrer, REFERRAL_COOKIE } from "@/server/rewards";
+import { ensureReferralCode, REFERRAL_COOKIE } from "@/server/rewards";
+import { attachReferral, lookupReferralCode } from "@/server/referrals";
+import { currentDeviceHash } from "@/server/device";
 import { passwordPolicyError } from "@/lib/password-strength";
 import type { FormState } from "@/components/ui/form";
 
@@ -53,7 +55,12 @@ const registerSchema = z.object({
 
 export async function register(_prev: FormState | undefined, fd: FormData): Promise<FormState> {
   const raw = Object.fromEntries(fd);
-  const values = { name: String(raw.name ?? ""), email: String(raw.email ?? ""), terms: String(raw.terms ?? "") };
+  const values = {
+    name: String(raw.name ?? ""),
+    email: String(raw.email ?? ""),
+    terms: String(raw.terms ?? ""),
+    referralCode: String(raw.referralCode ?? "").trim().toUpperCase(),
+  };
   const parsed = registerSchema.safeParse(raw);
   // Report every problem at once, including the password policy.
   const policy = passwordPolicyError(String(raw.password ?? ""), values.email);
@@ -64,6 +71,13 @@ export async function register(_prev: FormState | undefined, fd: FormData): Prom
   }
 
   const { name, email, password } = parsed.data;
+
+  // Optional referral code: must belong to an active customer (checked again when it's attached).
+  if (values.referralCode && !(await lookupReferralCode(values.referralCode)))
+    return {
+      fieldErrors: { referralCode: "We couldn't find that referral code. Check it or press Skip." },
+      values,
+    };
 
   const rl = await rateLimit(`register:${await ipKey()}`, limits.registerPerIp.limit, limits.registerPerIp.window);
   if (!rl.ok)
@@ -83,10 +97,15 @@ export async function register(_prev: FormState | undefined, fd: FormData): Prom
   });
 
   await logSecurityEvent("REGISTERED", user.id);
-  // Credit the referrer whose link brought this customer (bonus is paid after a qualifying deposit).
-  const jar = await cookies();
-  await attachReferrer(user.id, jar.get(REFERRAL_COOKIE)?.value).catch(() => {});
-  jar.delete(REFERRAL_COOKIE);
+  // Every customer gets their own referral code straight away.
+  await ensureReferralCode(user.id).catch((err) => console.error("[register] referral code failed:", err));
+  const device = await currentDeviceHash();
+  // The code typed (or carried by a referral link) links this customer to the referrer, once.
+  if (values.referralCode)
+    await attachReferral({ userId: user.id, code: values.referralCode, deviceHash: device }).catch((err) =>
+      console.error("[register] referral failed:", err),
+    );
+  (await cookies()).delete(REFERRAL_COOKIE);
   await createSession(user.id);
   // A failed send isn't fatal: the verification page offers "Resend code".
   await sendCode(user.id, "EMAIL_VERIFY", email).catch((err) => console.error("[register] email code failed:", err));

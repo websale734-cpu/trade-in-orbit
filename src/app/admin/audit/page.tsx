@@ -37,7 +37,7 @@ export default async function AdminAudit({ searchParams }: PageProps<"/admin/aud
                   <LocalTime date={r.createdAt.toISOString()} />
                 </td>
                 <td className="px-4 py-2 text-xs">
-                  {r.actor.name}
+                  {r.actor?.name ?? "System (automatic)"}
                   <span className="block text-muted">{r.ip}</span>
                 </td>
                 <td className="px-4 py-2 font-mono text-xs">{r.action}</td>

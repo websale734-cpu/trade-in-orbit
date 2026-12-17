@@ -4,18 +4,28 @@ import { Decimal, LedgerError, mapLedgerError, postEntry, systemLedgerAccount } 
 import { getLivePrice } from "@/lib/market/price";
 import { DEMO_STARTING_BALANCE, MAX_SLIPPAGE_BPS, QUOTE_ASSET as QUOTE } from "@/config/funding";
 import { getSettings } from "./settings";
-import { feeDiscountPct } from "./rewards";
+import { feeDiscount } from "./tiers";
 import { Prisma, type Account, type OrderSide } from "@/generated/prisma/client";
 
 /**
- * Trading fees in basis points for this user, after their loyalty-tier
- * discount. Demo trades use the undiscounted schedule.
+ * Trading fees in basis points for this user, after their best discount (tier,
+ * referral bonus or leaderboard prize; never stacked). Demo trades use the
+ * undiscounted schedule.
  */
 async function tradeFees(userId: string, demo: boolean) {
   const base = (await getSettings()).fees.tradeBps;
-  const pct = demo ? 0 : await feeDiscountPct(userId);
+  const d = demo ? { pct: 0, label: "" } : await feeDiscount(userId);
+  const pct = d.pct;
   const apply = (v: number) => Math.round(v * (1 - pct / 100));
-  return { instant: apply(base.instant), maker: apply(base.maker), taker: apply(base.taker), discountPct: pct };
+  return {
+    instant: apply(base.instant),
+    maker: apply(base.maker),
+    taker: apply(base.taker),
+    discountPct: pct,
+    discountLabel: d.label,
+    /** Recorded on the trade's ledger entry so every applied discount is traceable. */
+    meta: pct > 0 ? { feeDiscountPct: pct, feeDiscount: d.label } : {},
+  };
 }
 
 /** Fee schedule the Trade page shows (same numbers the engine charges). */
@@ -142,7 +152,8 @@ export async function executeMarketOrder(input: MarketOrderInput) {
   const account = await tradingAccount(input.userId, input.accountId, input.demo);
   const price = await quotePrice(asset.code);
   checkSlippage(input.side, input.expectedPrice, price);
-  const feeRate = bps((await tradeFees(input.userId, input.demo)).instant);
+  const fees0 = await tradeFees(input.userId, input.demo);
+  const feeRate = bps(fees0.instant);
 
   const amount = new Decimal(input.amount);
   if (!amount.isFinite() || amount.lte(0))
@@ -179,7 +190,7 @@ export async function executeMarketOrder(input: MarketOrderInput) {
         description: `${input.side === "BUY" ? "Bought" : "Sold"} ${qty} ${asset.code} @ ${price.toFixed(2)} ${QUOTE}`,
         userId: input.userId,
         idempotencyKey: `trade:${input.userId}:${input.idempotencyKey}`,
-        metadata: { side: input.side, price: price.toString(), quote: QUOTE, fee: fee.toString(), demo: input.demo },
+        metadata: { side: input.side, price: price.toString(), quote: QUOTE, fee: fee.toString(), demo: input.demo, ...fees0.meta },
         postings: [
           { ledgerAccountId: uBase.id, assetCode: asset.code, amount: qty.mul(sign) },
           { ledgerAccountId: bBase.id, assetCode: asset.code, amount: qty.mul(-sign) },
@@ -235,7 +246,8 @@ export async function executeSwap(input: {
 
   const qty = new Decimal(input.quantity).toDecimalPlaces(fromA.decimals, ROUND_DOWN);
   if (qty.lte(0)) throw new LedgerError("Enter an amount greater than zero.", "INVALID_AMOUNT");
-  const fee = qty.mul(bps((await tradeFees(input.userId, input.demo)).instant)).toDecimalPlaces(fromA.decimals, ROUND_UP);
+  const fees0 = await tradeFees(input.userId, input.demo);
+  const fee = qty.mul(bps(fees0.instant)).toDecimalPlaces(fromA.decimals, ROUND_UP);
   const received = qty.minus(fee).mul(rate).toDecimalPlaces(toA.decimals, ROUND_DOWN);
   if (received.lte(0)) throw new LedgerError("Amount is too small.", "INVALID_AMOUNT");
 
@@ -260,6 +272,7 @@ export async function executeSwap(input: {
           priceFromUsd: pFrom.toString(),
           priceToUsd: pTo.toString(),
           demo: input.demo,
+          ...fees0.meta,
         },
         postings: [
           { ledgerAccountId: uFrom.id, assetCode: fromA.code, amount: qty.negated() },
@@ -410,7 +423,8 @@ async function settleLimit(orderId: string, fillPrice: Decimal) {
     const s = sys(order.demo);
     const gross = order.quantity.mul(fillPrice).toDecimalPlaces(usdDecimals, ROUND_DOWN);
     // Never charge more than was reserved at placement (the user's tier may have changed since).
-    const computedFee = gross.mul(bps((await tradeFees(order.userId, order.demo)).maker)).toDecimalPlaces(usdDecimals, ROUND_UP);
+    const fees0 = await tradeFees(order.userId, order.demo);
+    const computedFee = gross.mul(bps(fees0.maker)).toDecimalPlaces(usdDecimals, ROUND_UP);
     const reservedFee = order.side === "BUY" ? order.escrow!.minus(gross) : computedFee;
     const fee = Decimal.min(computedFee, Decimal.max(reservedFee, new Decimal(0)));
     const uBase = await la(tx, order.accountId, order.baseAsset);
@@ -445,7 +459,7 @@ async function settleLimit(orderId: string, fillPrice: Decimal) {
       type: "TRADE",
       description: `Limit ${order.side.toLowerCase()} filled: ${order.quantity} ${order.baseAsset} @ ${fillPrice} ${QUOTE}`,
       userId: order.userId,
-      metadata: { orderId: order.id, fill: true, demo: order.demo },
+      metadata: { orderId: order.id, fill: true, demo: order.demo, ...fees0.meta },
       postings,
     });
     await tx.order.update({

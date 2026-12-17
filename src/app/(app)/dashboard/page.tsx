@@ -23,10 +23,19 @@ import { getHeadlines } from "@/server/news";
 import { db } from "@/server/db";
 import { getFxRates } from "@/lib/market/fx";
 import { trackedCoins } from "@/config/coins";
+import { siteConfig } from "@/config/site";
 import { getDictionary } from "@/i18n/server";
 import { fmt } from "@/i18n/format";
 import { PageHeader, PageStack, Panel } from "@/components/app/ui";
 import { cn } from "@/lib/utils";
+import { CopyButton } from "@/components/ui/copy-button";
+import { TierProgress } from "@/components/tiers/tier-progress";
+import { TierCelebration } from "@/components/tiers/tier-celebration";
+import { LeaderboardBanner } from "@/components/tiers/leaderboard-banner";
+import { ensureReferralCode } from "@/server/rewards";
+import { tierStatus } from "@/server/tiers";
+import { leaderboardView } from "@/server/leaderboard";
+import { TIER_SLUGS, tierBenefitLines } from "@/lib/tiers";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -34,7 +43,7 @@ export default async function DashboardPage() {
   const { user } = await requireUser("/dashboard");
   await ensureDefaultAccount(user.id);
 
-  const [dict, rows, fx, watch, headlines, assets, review] = await Promise.all([
+  const [dict, rows, fx, watch, headlines, assets, review, tier, referralCode, board] = await Promise.all([
     getDictionary(),
     userHoldings(user.id),
     getFxRates(),
@@ -45,6 +54,9 @@ export default async function DashboardPage() {
       where: { userId: user.id, status: { in: ["PENDING", "APPROVED"] } },
       select: { status: true },
     }),
+    tierStatus(user.id),
+    ensureReferralCode(user.id),
+    leaderboardView(),
   ]);
   const d = dict.app.dashboard;
 
@@ -111,6 +123,15 @@ export default async function DashboardPage() {
 
       <InstallPrompt labels={d.install} />
 
+      {tier.level > tier.celebrated && (
+        <TierCelebration
+          level={tier.level}
+          name={tier.tier.name}
+          slug={TIER_SLUGS[tier.level]}
+          benefits={tierBenefitLines(tier.tier, tier.referral)}
+        />
+      )}
+
       <PortfolioSummary
         holdings={[...totals.values()]}
         currency={user.currency}
@@ -146,6 +167,40 @@ export default async function DashboardPage() {
           </nav>
         }
       />
+
+      {board.enabled && (
+        <LeaderboardBanner
+          month={board.label}
+          leaders={board.leaders.map(({ rank, name, level, tierName, count }) => ({ rank, name, level, tierName, count }))}
+          prize={board.prizes[0]?.text ? `#1 wins ${board.prizes[0].text.toLowerCase()}` : null}
+        />
+      )}
+
+      <div className="grid gap-4 sm:gap-6 lg:grid-cols-2">
+        <Panel title="Your tier" description="From your approved deposits." aria-label="Your tier">
+          <TierProgress status={tier} />
+        </Panel>
+        <Panel
+          title="Invite friends"
+          description={`Friends get ${tier.tier.referralWelcomePct}% off trading fees for ${tier.referral.welcomeDays} days; you get ${tier.tier.referralRewardPct}% off when they verify and deposit.`}
+          action={
+            <Link href="/rewards/referrals" className="text-sm font-semibold text-accent hover:underline">
+              My referrals
+            </Link>
+          }
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <span
+              className="tabular rounded-xl border border-line bg-surface-strong px-4 py-2.5 font-mono text-lg font-semibold tracking-widest"
+              data-testid="dashboard-referral-code"
+            >
+              {referralCode}
+            </span>
+            <CopyButton value={referralCode} label="Copy code" />
+            <CopyButton value={`${siteConfig.url}/r/${referralCode}`} label="Copy link" />
+          </div>
+        </Panel>
+      </div>
 
       <div className="grid gap-4 sm:gap-6 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2">

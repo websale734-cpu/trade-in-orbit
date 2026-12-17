@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "../db";
 import { notifyDecision } from "../notify/decisions";
+import { syncReferral } from "../referrals";
 
 /** Approve or reject a KYC submission and update the user's verification level. */
 export async function reviewKyc(
@@ -33,5 +34,7 @@ export async function reviewKyc(
     sub.userId,
     decision === "APPROVED" ? { kind: "KYC_APPROVED" } : { kind: "KYC_REJECTED", reason },
   );
+  // Verification is one of the two steps that qualify a referral.
+  if (decision === "APPROVED") await syncReferral(sub.userId).catch((err) => console.error("[referral]", err));
   return sub;
 }

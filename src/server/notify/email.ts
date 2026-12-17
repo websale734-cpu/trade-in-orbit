@@ -194,7 +194,7 @@ function inlineLink(href: string, label: string, cls = "o-link", color = "#6d28d
 }
 
 const statusTone = (value: string) =>
-  /^(success|approved)$/i.test(value) ? "ok" : /^(failed|rejected)$/i.test(value) ? "bad" : null;
+  /^(success|approved)$/i.test(value) ? "ok" : /^(failed|rejected|declined)$/i.test(value) ? "bad" : null;
 
 /** Status values get a coloured pill; anything else reads as plain text. */
 function statusPill(value: string): string {
@@ -343,6 +343,52 @@ export function contactFormEmail(to: string, msg: { name: string; email: string;
         ["Email", msg.email],
       ])}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="o-panel" bgcolor="#fbfaff" style="margin:16px 0 2px;background:#fbfaff;border:1px solid #e9e5f6;border-radius:16px"><tr><td class="o-value" style="padding:18px 22px;font-family:${FONT};font-size:15px;line-height:1.7;color:#13111f;word-break:break-word">${message}</td></tr></table>`,
       { icon: "mail", footer: `Reply to this email to answer ${esc(name)} directly at ${esc(msg.email)}.` },
+    ),
+  };
+}
+
+/** "You're now Gold": the benefits the customer just unlocked, linking to that tier's page. */
+export function tierUpEmail(to: string, t: { tierName: string; benefits: string[]; linkPath: string }): EmailMessage {
+  const url = `${siteConfig.url}${t.linkPath}`;
+  const subject = `You're now ${t.tierName} — here's what you unlocked`;
+  const list = t.benefits.map((b) => `<li style="margin:0 0 6px">${esc(b)}</li>`).join("");
+  return {
+    to,
+    subject,
+    text: `Congratulations, you've reached ${t.tierName}. Here's what you unlocked:\n\n${t.benefits.map((b) => `- ${b}`).join("\n")}\n\nFull terms and benefits: ${url}\n\nTier benefits are fee discounts and service priorities; they have no cash value.`,
+    html: layout(
+      esc(`You're now ${t.tierName}`),
+      `Congratulations, you've reached <strong>${esc(t.tierName)}</strong>. Here's what you unlocked:<ul style="margin:14px 0 4px;padding-left:20px">${list}</ul>${button(esc(url), "See full terms & benefits")}`,
+      {
+        icon: "check",
+        footer: "Tier benefits are fee discounts and service priorities. They have no cash value and can't be withdrawn.",
+      },
+    ),
+  };
+}
+
+/** A customer's "Request Platinum membership" form, sent to the support inbox (Reply-To the customer). */
+export function tierRequestEmail(
+  to: string,
+  r: { tierName: string; name: string; email: string; accountId: string; message: string; currentTier: string; adminPath: string },
+): EmailMessage {
+  const name = r.name.replace(/\s+/g, " ");
+  const message = esc(r.message).replace(/\r?\n/g, "<br>");
+  const url = `${siteConfig.url}${r.adminPath}`;
+  return {
+    to,
+    replyTo: r.email,
+    subject: `${r.tierName} membership request: ${name}`,
+    text: `New ${r.tierName} membership request.\n\nName: ${name}\nEmail: ${r.email}\nAccount ID: ${r.accountId}\nCurrent tier: ${r.currentTier}\n\n${r.message}\n\nReview it in Admin -> Referrals & tiers -> Tier requests: ${url}`,
+    html: layout(
+      esc(`${r.tierName} membership request`),
+      `${esc(name)} asked for ${esc(r.tierName)} membership.${detailsPanel([
+        ["Name", name],
+        ["Email", r.email],
+        ["Account ID", r.accountId],
+        ["Current tier", r.currentTier],
+      ])}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="o-panel" bgcolor="#fbfaff" style="margin:16px 0 2px;background:#fbfaff;border:1px solid #e9e5f6;border-radius:16px"><tr><td class="o-value" style="padding:18px 22px;font-family:${FONT};font-size:15px;line-height:1.7;color:#13111f;word-break:break-word">${message}</td></tr></table>${button(esc(url), "Review the request")}`,
+      { icon: "mail", footer: `Reply to this email to answer ${esc(name)} directly at ${esc(r.email)}.` },
     ),
   };
 }

@@ -242,6 +242,13 @@ const en = {
       risk: "Risk Disclosure",
       submit: "Create account",
       haveAccount: "Already have an account?",
+      referral: "Referral code (optional)",
+      referralHint: "Got a code from a friend? You'll get a welcome discount on trading fees. It can't be added or changed after sign-up.",
+      referralSkip: "Skip",
+      referralAdd: "I have a referral code",
+      referralChecking: "Checking…",
+      referralValid: "Referred by {name} — {tier}",
+      referralInvalid: "We couldn't find that code. Check it or press Skip.",
     },
     login: {
       title: "Welcome back",

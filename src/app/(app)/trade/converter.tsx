@@ -12,7 +12,7 @@ export function Converter({
   fees,
 }: {
   coins: string[];
-  fees: { instant: number; maker: number; taker: number; discountPct?: number };
+  fees: { instant: number; maker: number; taker: number; discountPct?: number; discountLabel?: string };
 }) {
   const { tickers } = useMarket();
   const [amount, setAmount] = useState("1");
@@ -105,9 +105,9 @@ export function Converter({
         </table>
         <p className="mt-3 text-xs text-muted">
           {fees.discountPct
-            ? `Includes your ${fees.discountPct}% loyalty-tier discount.`
-            : "Higher loyalty tiers get lower trading fees."}{" "}
-          <Link href="/rewards" className="text-accent hover:underline">
+            ? `Includes your ${fees.discountPct}% discount (${fees.discountLabel}).`
+            : "Higher tiers and referral bonuses get lower trading fees."}{" "}
+          <Link href="/rewards/tiers" className="text-accent hover:underline">
             See tiers
           </Link>
         </p>

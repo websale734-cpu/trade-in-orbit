@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { db } from "./db";
 import { CANDLE_TIMEFRAMES } from "./market-data/types";
+import { DEFAULT_TIERS } from "@/config/tiers";
 import { DEPOSIT_FEES_BPS, KYC_LIMITS, NETWORK_FEES, TRADE_FEES_BPS, WITHDRAWAL_FEES } from "@/config/funding";
 
 /**
@@ -14,6 +15,8 @@ import { DEPOSIT_FEES_BPS, KYC_LIMITS, NETWORK_FEES, TRADE_FEES_BPS, WITHDRAWAL_
  */
 const bps = z.number().int().min(0).max(5_000);
 const money = z.number().min(0).max(1_000_000_000);
+const pct = z.number().int().min(0).max(100);
+const days = z.number().int().min(1).max(366);
 
 export const settingsSchemas = {
   fees: z.object({
@@ -33,11 +36,45 @@ export const settingsSchemas = {
   rewards: z.object({
     /** Variable, admin-set annual rates. Never guaranteed. */
     stakingApyPct: z.record(z.string(), z.number().min(0).max(100)),
-    loyaltyTiers: z
-      .array(z.object({ name: z.string().min(1), minVolumeUsd: money, feeDiscountPct: z.number().min(0).max(100) }))
-      .min(1),
-    referral: z.object({ referrerBonusUsd: money, refereeBonusUsd: money, minDepositUsd: money }),
   }),
+  /**
+   * Account tiers, referral discounts and the monthly referral leaderboard
+   * (Admin -> Referrals & tiers). Every bonus is a trading-fee discount, never cash.
+   */
+  tiers: z
+    .object({
+      levels: z
+        .array(
+          z.object({
+            name: z.string().trim().min(1).max(30),
+            minDepositsUsd: money,
+            feeDiscountPct: pct,
+            referralWelcomePct: pct,
+            referralRewardPct: pct,
+            withdrawalReview: z.string().trim().min(1).max(120),
+            support: z.string().trim().min(1).max(120),
+            summary: z.string().trim().max(300),
+            benefits: z.array(z.string().trim().min(1).max(200)).max(12),
+            terms: z.string().trim().max(10_000),
+          }),
+        )
+        .length(4),
+      referral: z.object({
+        /** Master switch: new sign-ups can use referral codes and bonuses are granted. */
+        enabled: z.boolean(),
+        welcomeDays: days,
+        rewardDays: days,
+      }),
+      leaderboard: z.object({
+        enabled: z.boolean(),
+        /** Prize for rank 1, 2, 3...: percentage off trading fees for a number of days. */
+        prizes: z.array(z.object({ pct, days })).max(10),
+      }),
+    })
+    .refine((t) => t.levels[0].minDepositsUsd === 0, { message: "the first tier must start at 0" })
+    .refine((t) => t.levels.every((l, i) => i === 0 || l.minDepositsUsd > t.levels[i - 1].minDepositsUsd), {
+      message: "each tier needs a higher deposit threshold than the one before",
+    }),
   /** Simulated trading terminal (Admin -> Trading -> Settings). */
   trading: z
     .object({
@@ -83,14 +120,8 @@ export const DEFAULT_SETTINGS: Settings = {
   limits: Object.fromEntries(Object.entries(KYC_LIMITS).map(([k, v]) => [String(k), v])),
   rewards: {
     stakingApyPct: { USDT: 4, ETH: 2.5, SOL: 5, ADA: 2, DOT: 7 },
-    loyaltyTiers: [
-      { name: "Bronze", minVolumeUsd: 0, feeDiscountPct: 0 },
-      { name: "Silver", minVolumeUsd: 10_000, feeDiscountPct: 10 },
-      { name: "Gold", minVolumeUsd: 100_000, feeDiscountPct: 20 },
-      { name: "Platinum", minVolumeUsd: 1_000_000, feeDiscountPct: 35 },
-    ],
-    referral: { referrerBonusUsd: 20, refereeBonusUsd: 10, minDepositUsd: 100 },
   },
+  tiers: DEFAULT_TIERS,
   trading: {
     enabled: true,
     timeframes: [...CANDLE_TIMEFRAMES],

@@ -21,7 +21,7 @@ const SECTIONS = [
   {
     key: "rewards",
     title: "Rewards",
-    help: "stakingApyPct: variable annual rates per coin (shown with a risk notice, never as guaranteed). loyaltyTiers: 30-day volume thresholds and fee discounts. referral: bonuses and the qualifying first deposit.",
+    help: "stakingApyPct: variable annual rates per coin (shown with a risk notice, never as guaranteed). Tiers, referral bonuses and the leaderboard are under Referrals & tiers.",
   },
 ] as const;
 

@@ -1,77 +1,87 @@
 import type { Metadata } from "next";
-import { Award, Gift, MousePointerClick, UserPlus, BadgeCheck } from "lucide-react";
+import Link from "next/link";
+import { BadgeCheck, ChevronRight, Clock, Gift, Percent, UserPlus } from "lucide-react";
 import { CopyButton } from "@/components/ui/copy-button";
 import { LocalTime } from "@/components/ui/local-time";
-import { requireUser } from "@/server/auth/dal";
-import { affiliateStats, loyaltyStatus } from "@/server/rewards";
-import { getSettings } from "@/server/settings";
-import { siteConfig } from "@/config/site";
-import { QUOTE_ASSET } from "@/config/funding";
 import { PageHeader, PageStack, Panel, StatCard } from "@/components/app/ui";
-import { cn, formatMoney } from "@/lib/utils";
+import { TierBadge } from "@/components/tiers/tier-badge";
+import { TierProgress } from "@/components/tiers/tier-progress";
+import { RewardsNav } from "@/components/tiers/rewards-nav";
+import { LeaderboardBanner } from "@/components/tiers/leaderboard-banner";
+import { requireUser } from "@/server/auth/dal";
+import { ensureReferralCode } from "@/server/rewards";
+import { myReferrals } from "@/server/referrals";
+import { activeGrants, tierStatus } from "@/server/tiers";
+import { leaderboardView } from "@/server/leaderboard";
+import { db } from "@/server/db";
+import { bestDiscount } from "@/lib/tiers";
+import { siteConfig } from "@/config/site";
 
 export const metadata: Metadata = { title: "Rewards" };
 
 export default async function RewardsPage() {
   const { user } = await requireUser("/rewards");
-  const [stats, loyalty, settings] = await Promise.all([
-    affiliateStats(user.id),
-    loyaltyStatus(user.id),
-    getSettings(),
+  const [code, status, referrals, grants, board, referredBy] = await Promise.all([
+    ensureReferralCode(user.id),
+    tierStatus(user.id),
+    myReferrals(user.id),
+    activeGrants(user.id),
+    leaderboardView(),
+    db.referral.findUnique({ where: { refereeId: user.id }, select: { status: true } }),
   ]);
-  const { referral } = settings.rewards;
-  const link = `${siteConfig.url}/r/${stats.code}`;
-  const progress = loyalty.next
-    ? Math.min(
-        100,
-        ((loyalty.volume - loyalty.current.minVolumeUsd) / (loyalty.next.minVolumeUsd - loyalty.current.minVolumeUsd)) *
-          100,
-      )
-    : 100;
+  const link = `${siteConfig.url}/r/${code}`;
+  const discount = bestDiscount(status.tier, grants);
+  const qualified = referrals.filter((r) => r.status === "QUALIFIED").length;
+  const pending = referrals.filter((r) => r.status === "PENDING").length;
 
   return (
     <PageStack>
-      <PageHeader title="Rewards" subtitle="Invite friends and lower your trading fees as you trade more." />
+      <PageHeader
+        title="Rewards"
+        badge={<TierBadge level={status.level} name={status.tier.name} size="md" />}
+        subtitle="Invite friends, move up the tiers and lower your trading fees. Every reward is a fee discount, never cash."
+      />
+      <RewardsNav current="/rewards" />
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
-        {[
-          { icon: MousePointerClick, label: "Link clicks", value: stats.clicks.toLocaleString("en-US") },
-          { icon: UserPlus, label: "Sign-ups", value: stats.signups.toLocaleString("en-US") },
-          { icon: BadgeCheck, label: "Qualified", value: stats.qualified.toLocaleString("en-US") },
-          { icon: Award, label: "Earned", value: `${stats.earningsUsd.toLocaleString("en-US")} ${QUOTE_ASSET}` },
-        ].map((s) => (
-          <StatCard key={s.label} label={s.label} value={s.value} icon={<s.icon className="h-4 w-4" />} />
-        ))}
-      </div>
+      {board.enabled && (
+        <LeaderboardBanner
+          month={board.label}
+          leaders={board.leaders.map(({ rank, name, level, tierName, count }) => ({ rank, name, level, tierName, count }))}
+          prize={board.prizes[0]?.text ? `#1 wins ${board.prizes[0].text.toLowerCase()}` : null}
+        />
+      )}
 
       <div className="grid gap-4 sm:gap-6 lg:grid-cols-2">
         <Panel
           title={
             <span className="flex items-center gap-2">
-              <Gift className="h-4 w-4 text-accent" /> Refer a friend
+              <Gift className="h-4 w-4 text-accent" /> Your referral code
             </span>
           }
           description={
             <>
-              When someone signs up with your link and their deposits reach {formatMoney(referral.minDepositUsd)} in
-              value, you get{" "}
+              Friends who join with your code get{" "}
               <strong className="text-fg">
-                {referral.referrerBonusUsd} {QUOTE_ASSET}
+                {status.tier.referralWelcomePct}% off trading fees for {status.referral.welcomeDays} days
               </strong>
-              {referral.refereeBonusUsd > 0 && (
-                <>
-                  {" "}
-                  and they get{" "}
-                  <strong className="text-fg">
-                    {referral.refereeBonusUsd} {QUOTE_ASSET}
-                  </strong>
-                </>
-              )}
-              , paid once per friend to your main account.
+              . When a friend is verified and makes a first deposit, you get{" "}
+              <strong className="text-fg">
+                {status.tier.referralRewardPct}% off for {status.referral.rewardDays} days
+              </strong>
+              .
             </>
           }
         >
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="flex flex-wrap items-center gap-3">
+            <span
+              className="tabular rounded-xl border border-line bg-surface-strong px-4 py-2.5 font-mono text-xl font-semibold tracking-widest"
+              data-testid="referral-code"
+            >
+              {code}
+            </span>
+            <CopyButton value={code} label="Copy code" />
+          </div>
+          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
             <code
               className="tabular min-w-0 flex-1 truncate rounded-xl border border-line bg-surface-strong px-4 py-3 text-sm"
               data-testid="referral-link"
@@ -80,104 +90,70 @@ export default async function RewardsPage() {
             </code>
             <CopyButton value={link} label="Copy link" />
           </div>
-          <p className="mt-3 text-xs leading-relaxed text-subtle">
-            Your code: <span className="font-mono font-semibold text-muted">{stats.code}</span>. Bonus amounts are set
-            by Trade In Orbit and may change; self-referrals and duplicate accounts don&apos;t qualify.
-          </p>
-
-          {stats.referred.length > 0 && (
-            <ul className="mt-5 divide-y divide-line border-t border-line text-sm">
-              {stats.referred.map((r, i) => (
-                <li key={i} className="flex items-center justify-between gap-3 py-3.5">
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{r.name}</span>
-                    <span className="block text-xs text-muted">
-                      Joined <LocalTime date={r.joinedAt} />
-                    </span>
-                  </span>
-                  <span
-                    className={cn(
-                      "shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold",
-                      r.rewarded ? "bg-up/10 text-up" : "bg-surface-strong text-muted",
-                    )}
-                  >
-                    {r.rewarded ? "Bonus paid" : r.verified ? "Awaiting deposit" : "Awaiting verification"}
-                  </span>
-                </li>
-              ))}
-            </ul>
+          {!status.referral.enabled && (
+            <p className="mt-3 rounded-lg bg-warn/10 px-3 py-2 text-sm text-warn">
+              New referrals are paused at the moment. Your code will work again when the program resumes.
+            </p>
           )}
+          <p className="mt-3 text-xs leading-relaxed text-subtle">
+            Discounts don&apos;t stack: the best one applies. Self-referrals and duplicate accounts don&apos;t qualify.
+            Amounts are set by Trade In Orbit and may change.
+          </p>
         </Panel>
 
         <Panel
-          title={
-            <span className="flex items-center gap-2">
-              <Award className="h-4 w-4 text-accent" /> Loyalty tier
-            </span>
-          }
+          title="Your tier"
+          description="Based on your total approved deposits. Simulated money and bonuses don't count."
         >
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <p className="text-3xl font-semibold" data-testid="loyalty-tier">
-                {loyalty.current.name}
-              </p>
-              <p className="mt-1 text-sm text-muted">
-                {loyalty.current.feeDiscountPct > 0
-                  ? `${loyalty.current.feeDiscountPct}% off trading fees`
-                  : "Standard trading fees"}
-              </p>
-            </div>
-            <p className="tabular text-sm text-muted">30-day volume: {formatMoney(loyalty.volume)}</p>
-          </div>
-          <div
-            className="mt-5 h-2 overflow-hidden rounded-full bg-surface-strong"
-            role="progressbar"
-            aria-valuenow={Math.round(progress)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label="Progress to next tier"
-          >
-            <div className="bg-brand h-full rounded-full" style={{ width: `${progress}%` }} />
-          </div>
-          <p className="mt-2 text-sm text-muted">
-            {loyalty.next
-              ? `Trade ${formatMoney(loyalty.next.minVolumeUsd - loyalty.volume)} more in 30 days to reach ${loyalty.next.name}.`
-              : "You're in the top tier."}
-          </p>
-
-          <div className="mt-6 text-sm">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto_5.5rem] gap-x-4 px-3 pb-2 text-xs font-medium text-muted">
-              <span>Tier</span>
-              <span>30-day volume</span>
-              <span className="text-right">Discount</span>
-            </div>
-            <ul className="space-y-1">
-              {loyalty.tiers.map((t) => {
-                const current = t.name === loyalty.current.name;
-                return (
-                  <li
-                    key={t.name}
-                    className={cn(
-                      "grid grid-cols-[minmax(0,1fr)_auto_5.5rem] items-center gap-x-4 rounded-xl px-3 py-3",
-                      current
-                        ? "bg-surface-strong font-semibold ring-1 ring-accent-violet/30"
-                        : "border-b border-line last:border-0",
-                    )}
-                    aria-current={current ? "true" : undefined}
-                  >
-                    <span className="truncate">{t.name}</span>
-                    <span className="tabular text-muted">{formatMoney(t.minVolumeUsd)}+</span>
-                    <span className="tabular text-right">{t.feeDiscountPct}%</span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-          <p className="mt-4 text-xs leading-relaxed text-subtle">
-            Volume counts filled real-money trades (not demo). Tiers are recalculated continuously.
-          </p>
+          <TierProgress status={status} />
+          {referredBy && (
+            <Link
+              href="/rewards/referrer"
+              className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-line px-4 py-3 text-sm hover:bg-surface-strong"
+            >
+              <span>See who referred you</span>
+              <ChevronRight className="h-4 w-4 text-muted" />
+            </Link>
+          )}
         </Panel>
       </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
+        <StatCard label="Friends joined" value={referrals.length} icon={<UserPlus className="h-4 w-4" />} />
+        <StatCard label="Qualified" value={qualified} icon={<BadgeCheck className="h-4 w-4" />} />
+        <StatCard label="Pending" value={pending} icon={<Clock className="h-4 w-4" />} />
+        <StatCard
+          label="Your fee discount now"
+          value={`${discount.pct}%`}
+          hint={discount.pct > 0 ? discount.label : "Standard fees"}
+          icon={<Percent className="h-4 w-4" />}
+        />
+      </div>
+
+      <Panel
+        title="Active bonuses"
+        description="Time-limited fee discounts from referrals and leaderboard prizes."
+        action={
+          <Link href="/rewards/referrals" className="text-sm font-semibold text-accent hover:underline">
+            My referrals
+          </Link>
+        }
+      >
+        {grants.length === 0 ? (
+          <p className="text-sm text-muted">No active bonuses right now. Invite a friend to earn one.</p>
+        ) : (
+          <ul className="divide-y divide-line text-sm" data-testid="active-grants">
+            {grants.map((g) => (
+              <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                <span className="font-medium">{g.description}</span>
+                <span className="text-xs text-muted">
+                  until <LocalTime date={g.endsAt.toISOString()} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
     </PageStack>
   );
 }

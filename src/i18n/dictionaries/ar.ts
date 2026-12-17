@@ -241,6 +241,13 @@ const ar = {
       risk: "إفصاح المخاطر",
       submit: "إنشاء حساب",
       haveAccount: "هل لديك حساب بالفعل؟",
+      referral: "رمز الإحالة (اختياري)",
+      referralHint: "هل لديك رمز من صديق؟ ستحصل على خصم ترحيبي على رسوم التداول. لا يمكن إضافته أو تغييره بعد التسجيل.",
+      referralSkip: "تخطي",
+      referralAdd: "لدي رمز إحالة",
+      referralChecking: "جارٍ التحقق…",
+      referralValid: "تمت الإحالة بواسطة {name} — {tier}",
+      referralInvalid: "لم نعثر على هذا الرمز. تحقق منه أو اضغط تخطي.",
     },
     login: {
       title: "مرحباً بعودتك",

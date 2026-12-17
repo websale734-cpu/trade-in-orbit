@@ -1,4 +1,5 @@
 import "server-only";
+import { recordDevice } from "../device";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { db } from "../db";
@@ -46,6 +47,8 @@ export async function createSession(userId: string): Promise<void> {
   });
 
   (await cookies()).set(SESSION_COOKIE, token, { ...cookieBase, expires: expiresAt });
+  // Remember this browser (keyed hash only) to spot self-referrals.
+  await recordDevice(userId);
 }
 
 /**

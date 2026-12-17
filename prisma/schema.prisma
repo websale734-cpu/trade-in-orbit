@@ -64,55 +64,74 @@ model User {
   /// 0 = unverified, 1 = identity verified. Limits by level arrive with funding (Phase 4).
   kycLevel  Int           @default(0) @map("kyc_level")
 
-  termsAcceptedAt DateTime @map("terms_accepted_at")
-  termsVersion    String   @map("terms_version")
-  locale          String   @default("en")
+  termsAcceptedAt          DateTime @map("terms_accepted_at")
+  termsVersion             String   @map("terms_version")
+  locale                   String   @default("en")
   /// ISO 4217 code (lower-case) for showing balances in local currency.
-  currency        String   @default("usd")
+  currency                 String   @default("usd")
   /// Short code used in the user's referral link (/r/CODE).
-  referralCode    String?  @unique @map("referral_code")
-  referredById    String?  @map("referred_by_id")
-  referredBy      User?    @relation("Referrals", fields: [referredById], references: [id], onDelete: SetNull)
-  referrals       User[]   @relation("Referrals")
+  referralCode             String?  @unique @map("referral_code")
+  referredById             String?  @map("referred_by_id")
+  referredBy               User?    @relation("Referrals", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals                User[]   @relation("Referrals")
+  /// Manual tier override (0 Bronze .. 3 Platinum); null = tier from approved deposits.
+  tierOverride             Int?     @map("tier_override")
+  tierOverrideReason       String?  @map("tier_override_reason")
+  /// Highest tier the customer has been congratulated on (pop-up shown, email sent).
+  tierCelebrated           Int      @default(0) @map("tier_celebrated")
+  tierEmailed              Int      @default(0) @map("tier_emailed")
+  /// Hide this customer from the monthly referral leaderboard.
+  leaderboardOptOut        Boolean  @default(false) @map("leaderboard_opt_out")
+  /// Admin switches: show the REAL join date / referral count on the public profile.
+  profileShowJoinDate      Boolean  @default(false) @map("profile_show_join_date")
+  profileShowReferralCount Boolean  @default(false) @map("profile_show_referral_count")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  sessions          Session[]
-  verificationCodes VerificationCode[]
-  authChallenges    AuthChallenge[]
-  recoveryCodes     RecoveryCode[]
-  securityEvents    SecurityEvent[]
-  kycSubmissions    KycSubmission[]         @relation("KycSubmitter")
-  kycReviews        KycSubmission[]         @relation("KycReviewer")
-  accounts          Account[]
-  watchlist         WatchlistItem[]
-  notifications     Notification[]
-  pushSubscriptions PushSubscription[]
-  journalEntries    JournalEntry[]
-  deposits          Deposit[]
-  depositAddresses  DepositAddress[]
-  orders            Order[]
-  withdrawals       Withdrawal[]
-  withdrawalAddrs   WithdrawalAddress[]
-  auditLogs         AdminAuditLog[]
-  priceAlerts       PriceAlert[]
-  recurringBuys     RecurringBuy[]
-  rewardsEarned     ReferralReward[]        @relation("RewardReferrer")
-  rewardsReceived   ReferralReward[]        @relation("RewardReferee")
-  supportTickets    SupportTicket[]         @relation("TicketCustomer")
-  assignedTickets   SupportTicket[]         @relation("TicketAssignee")
-  supportMessages   SupportMessage[]
-  apiKeys           ApiKey[]
-  testimonials      Testimonial[]
-  tradingAccount    TradingAccount?
-  simPositions      SimPosition[]
-  simOrders         SimOrder[]
-  simDeals          SimDeal[]
-  simCorrections    SimActivityCorrection[] @relation("SimCorrectionCustomer")
-  simCorrectionsBy  SimActivityCorrection[] @relation("SimCorrectionActor")
-  tradingAlerts     TradingAlert[]
-  favorites         InstrumentFavorite[]
+  sessions           Session[]
+  verificationCodes  VerificationCode[]
+  authChallenges     AuthChallenge[]
+  recoveryCodes      RecoveryCode[]
+  securityEvents     SecurityEvent[]
+  kycSubmissions     KycSubmission[]               @relation("KycSubmitter")
+  kycReviews         KycSubmission[]               @relation("KycReviewer")
+  accounts           Account[]
+  watchlist          WatchlistItem[]
+  notifications      Notification[]
+  pushSubscriptions  PushSubscription[]
+  journalEntries     JournalEntry[]
+  deposits           Deposit[]
+  depositAddresses   DepositAddress[]
+  orders             Order[]
+  withdrawals        Withdrawal[]
+  withdrawalAddrs    WithdrawalAddress[]
+  auditLogs          AdminAuditLog[]
+  priceAlerts        PriceAlert[]
+  recurringBuys      RecurringBuy[]
+  rewardsEarned      ReferralReward[]              @relation("RewardReferrer")
+  rewardsReceived    ReferralReward[]              @relation("RewardReferee")
+  supportTickets     SupportTicket[]               @relation("TicketCustomer")
+  assignedTickets    SupportTicket[]               @relation("TicketAssignee")
+  supportMessages    SupportMessage[]
+  apiKeys            ApiKey[]
+  testimonials       Testimonial[]
+  tradingAccount     TradingAccount?
+  simPositions       SimPosition[]
+  simOrders          SimOrder[]
+  simDeals           SimDeal[]
+  simCorrections     SimActivityCorrection[]       @relation("SimCorrectionCustomer")
+  simCorrectionsBy   SimActivityCorrection[]       @relation("SimCorrectionActor")
+  tradingAlerts      TradingAlert[]
+  favorites          InstrumentFavorite[]
+  referralAsReferrer Referral[]                    @relation("ReferralAsReferrer")
+  referralAsReferee  Referral?                     @relation("ReferralAsReferee")
+  feeDiscountGrants  FeeDiscountGrant[]            @relation("FeeDiscountGrants")
+  tierChanges        TierChange[]                  @relation("TierChanges")
+  tierRequests       TierRequest[]                 @relation("TierRequests")
+  leaderboardWins    LeaderboardWinner[]           @relation("LeaderboardWins")
+  leaderboardDqs     LeaderboardDisqualification[] @relation("LeaderboardDisqualifications")
+  devices            UserDevice[]                  @relation("UserDevices")
 
   @@map("users")
 }
@@ -534,6 +553,8 @@ model Deposit {
   /// Test-mode deposit created without a real provider (never in production).
   sandbox       Boolean       @default(false)
   failureReason String?       @map("failure_reason")
+  /// USD value when approved (for account tiers); filled from the price at approval time.
+  usdValue      Decimal?      @map("usd_value") @db.Decimal(38, 2)
   entryId       String?       @map("entry_id")
   createdAt     DateTime      @default(now()) @map("created_at")
   completedAt   DateTime?     @map("completed_at")
@@ -663,8 +684,9 @@ model WithdrawalAddress {
 /// Append-only record of every staff action (enforced by trigger).
 model AdminAuditLog {
   id         String   @id @default(cuid())
-  actorId    String   @map("actor_id")
-  actor      User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  /// Null for automatic system events (e.g. a referral bonus granted on qualification).
+  actorId    String?  @map("actor_id")
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: Restrict)
   action     String
   targetType String?  @map("target_type")
   targetId   String?  @map("target_id")
@@ -1288,4 +1310,188 @@ model SimActivityCorrection {
   @@index([entryId])
   @@index([userId, createdAt(sort: Desc)])
   @@map("sim_activity_corrections")
+}
+
+// ===========================================================================
+// Referral program, account tiers and the referral leaderboard
+// ===========================================================================
+// Bonuses are trading-fee discounts only: nothing here creates, edits or
+// moves money. Tiers come from approved real deposits (deposits.usd_value).
+
+enum ReferralStatus {
+  /// Signed up with the code; waiting for verification and a first deposit.
+  PENDING
+  /// Identity verified and first real deposit approved: counts for rewards and the leaderboard.
+  QUALIFIED
+  /// Refused: looks like the referrer's own account (same device, email, phone or payment method).
+  BLOCKED
+}
+
+/// One row per referred customer (a customer can be referred once; never changed after sign-up).
+model Referral {
+  id             String         @id @default(cuid())
+  referrerId     String         @map("referrer_id")
+  referrer       User           @relation("ReferralAsReferrer", fields: [referrerId], references: [id], onDelete: Restrict)
+  refereeId      String         @unique @map("referee_id")
+  referee        User           @relation("ReferralAsReferee", fields: [refereeId], references: [id], onDelete: Restrict)
+  /// The code typed or carried by the link at sign-up.
+  code           String
+  status         ReferralStatus @default(PENDING)
+  /// Why it was blocked (e.g. "Same device as the referrer").
+  blockedReason  String?        @map("blocked_reason")
+  kycApprovedAt  DateTime?      @map("kyc_approved_at")
+  firstDepositAt DateTime?      @map("first_deposit_at")
+  /// When both conditions were first met (leaderboard month).
+  qualifiedAt    DateTime?      @map("qualified_at")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  @@index([referrerId, createdAt(sort: Desc)])
+  @@index([status, qualifiedAt])
+  @@map("referrals")
+}
+
+enum FeeDiscountKind {
+  /// New customer who signed up with a valid code.
+  REFERRAL_WELCOME
+  /// Referrer, once the referred customer qualified.
+  REFERRAL_REWARD
+  /// Monthly referral leaderboard prize.
+  LEADERBOARD_PRIZE
+}
+
+/// Append-only record of every fee-discount bonus (never cash, never withdrawable).
+model FeeDiscountGrant {
+  id             String          @id @default(cuid())
+  userId         String          @map("user_id")
+  user           User            @relation("FeeDiscountGrants", fields: [userId], references: [id], onDelete: Restrict)
+  kind           FeeDiscountKind
+  /// Percentage off trading fees while active (100 = no trading fees).
+  pct            Int
+  startsAt       DateTime        @map("starts_at")
+  endsAt         DateTime        @map("ends_at")
+  description    String
+  referralId     String?         @map("referral_id")
+  /// Leaderboard month (YYYY-MM) and rank for prizes.
+  month          String?
+  rank           Int?
+  /// One grant per event (e.g. "welcome:<referralId>"), so a retry can't grant twice.
+  idempotencyKey String          @unique @map("idempotency_key")
+  createdAt      DateTime        @default(now()) @map("created_at")
+
+  @@index([userId, endsAt])
+  @@map("fee_discount_grants")
+}
+
+enum TierChangeSource {
+  /// Reached the deposit threshold.
+  AUTO
+  /// Staff set a manual tier override.
+  OVERRIDE
+  /// Staff removed the override (back to the deposit-based tier).
+  OVERRIDE_CLEARED
+  /// Staff approved a membership request.
+  REQUEST_APPROVED
+}
+
+/// Append-only history of tier changes. A tier change never touches money.
+model TierChange {
+  id        String           @id @default(cuid())
+  userId    String           @map("user_id")
+  user      User             @relation("TierChanges", fields: [userId], references: [id], onDelete: Restrict)
+  /// Tier levels: 0 Bronze, 1 Silver, 2 Gold, 3 Platinum.
+  fromLevel Int              @map("from_level")
+  toLevel   Int              @map("to_level")
+  source    TierChangeSource
+  reason    String?
+  /// Staff member (null for automatic upgrades).
+  actorId   String?          @map("actor_id")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("tier_changes")
+}
+
+enum TierRequestStatus {
+  PENDING
+  APPROVED
+  DECLINED
+}
+
+/// "Request Platinum membership" form submissions.
+model TierRequest {
+  id             String            @id @default(cuid())
+  userId         String            @map("user_id")
+  user           User              @relation("TierRequests", fields: [userId], references: [id], onDelete: Restrict)
+  requestedLevel Int               @map("requested_level")
+  name           String
+  email          String
+  message        String
+  status         TierRequestStatus @default(PENDING)
+  decisionNote   String?           @map("decision_note")
+  decidedById    String?           @map("decided_by_id")
+  decidedAt      DateTime?         @map("decided_at")
+  createdAt      DateTime          @default(now()) @map("created_at")
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("tier_requests")
+}
+
+/// A finished leaderboard month (prizes granted once).
+model LeaderboardMonth {
+  /// YYYY-MM (UTC).
+  month       String              @id
+  finalizedAt DateTime            @default(now()) @map("finalized_at")
+  winners     LeaderboardWinner[]
+
+  @@map("leaderboard_months")
+}
+
+model LeaderboardWinner {
+  id        String           @id @default(cuid())
+  month     String
+  board     LeaderboardMonth @relation(fields: [month], references: [month], onDelete: Restrict)
+  rank      Int
+  userId    String           @map("user_id")
+  user      User             @relation("LeaderboardWins", fields: [userId], references: [id], onDelete: Restrict)
+  referrals Int
+  /// Prize as granted (fee discount %, days); null grant = no prize for this rank.
+  prizePct  Int?             @map("prize_pct")
+  prizeDays Int?             @map("prize_days")
+  grantId   String?          @map("grant_id")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  @@unique([month, rank])
+  @@index([userId])
+  @@map("leaderboard_winners")
+}
+
+/// Staff removed a customer from one month's leaderboard (suspicious activity).
+model LeaderboardDisqualification {
+  id        String   @id @default(cuid())
+  month     String
+  userId    String   @map("user_id")
+  user      User     @relation("LeaderboardDisqualifications", fields: [userId], references: [id], onDelete: Restrict)
+  reason    String
+  actorId   String   @map("actor_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([month, userId])
+  @@map("leaderboard_disqualifications")
+}
+
+/// Browsers a customer signed up or logged in from (keyed hash of a random
+/// first-party cookie; no fingerprinting). Used only to spot self-referrals.
+model UserDevice {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  user        User     @relation("UserDevices", fields: [userId], references: [id], onDelete: Cascade)
+  deviceHash  String   @map("device_hash")
+  firstSeenAt DateTime @default(now()) @map("first_seen_at")
+  lastSeenAt  DateTime @default(now()) @map("last_seen_at")
+
+  @@unique([userId, deviceHash])
+  @@index([deviceHash])
+  @@map("user_devices")
 }

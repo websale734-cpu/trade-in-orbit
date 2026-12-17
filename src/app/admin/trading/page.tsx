@@ -199,7 +199,7 @@ export default async function AdminTradingOverview() {
             {o.recentActions.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
                 <span>
-                  <span className="font-medium">{a.actor.name}</span>{" "}
+                  <span className="font-medium">{a.actor?.name ?? "System"}</span>{" "}
                   <span className="text-muted">{a.action.replace("trading.", "").replace("_", " ")}</span>
                   {a.targetType === "instrument" && <span className="text-muted"> · {a.targetId}</span>}
                 </span>

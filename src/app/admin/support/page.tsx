@@ -5,6 +5,8 @@ import { db } from "@/server/db";
 import { LocalTime } from "@/components/ui/local-time";
 import { TicketStatusBadge } from "@/components/support/status-badge";
 import { cn } from "@/lib/utils";
+import { tierLevels, tierSettings } from "@/server/tiers";
+import { TierBadge } from "@/components/tiers/tier-badge";
 import type { TicketStatus } from "@/generated/prisma/client";
 
 export const metadata = { title: "Support inbox" };
@@ -29,6 +31,10 @@ export default async function AdminSupport({ searchParams }: PageProps<"/admin/s
     }),
     db.supportTicket.groupBy({ by: ["status"], _count: true }),
   ]);
+  // Tier benefit: on "Needs reply", higher tiers come first (then the longest-waiting).
+  const tierCfg = await tierSettings();
+  const levels = await tierLevels(tickets.map((t) => t.userId), tierCfg);
+  if (filter.key === "open") tickets.sort((a, b) => (levels.get(b.userId) ?? 0) - (levels.get(a.userId) ?? 0));
   const count = (s: TicketStatus[]) => counts.filter((c) => s.includes(c.status)).reduce((n, c) => n + c._count, 0);
 
   return (
@@ -61,6 +67,7 @@ export default async function AdminSupport({ searchParams }: PageProps<"/admin/s
                 {t.channel === "CHAT" && <MessageCircle className="h-4 w-4 text-accent" aria-label="Live chat" />}
                 <span className="min-w-0 flex-1 truncate font-medium">{t.subject}</span>
                 <span className="text-muted">{t.user.email}</span>
+                <TierBadge level={levels.get(t.userId) ?? 0} name={tierCfg.levels[levels.get(t.userId) ?? 0].name} />
                 <span className="text-xs text-muted">{t.assignedTo ? `→ ${t.assignedTo.name}` : "unassigned"}</span>
                 <span className="text-xs text-muted">
                   <LocalTime date={t.lastMessageAt.toISOString()} />

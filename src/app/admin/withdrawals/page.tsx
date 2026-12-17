@@ -7,6 +7,8 @@ import { SandboxBadge } from "@/components/app/kyc-gate";
 import { ActionForm } from "@/components/admin/action-form";
 import { adminButton, adminInput } from "@/components/admin/styles";
 import { cn } from "@/lib/utils";
+import { tierLevels, tierSettings } from "@/server/tiers";
+import { TierBadge } from "@/components/tiers/tier-badge";
 import { decideWithdrawal } from "../actions";
 
 export const metadata = { title: "Withdrawals" };
@@ -16,11 +18,15 @@ const qty = (v: { toString(): string }) => Number(v).toLocaleString("en-US", { m
 /** Withdrawal approvals: every pending withdrawal from every user, approved or rejected in one step. */
 export default async function AdminWithdrawals() {
   await requirePermission("payments.review");
-  const queue = await db.withdrawal.findMany({
+  const oldestFirst = await db.withdrawal.findMany({
     where: { status: { in: PENDING_WITHDRAWAL_STATUSES } },
     orderBy: { createdAt: "asc" },
     include: { user: { select: { id: true, name: true, email: true } } },
   });
+  // Tier benefit: higher tiers are reviewed first (then oldest first). Same checks for everyone.
+  const tierCfg = await tierSettings();
+  const levels = await tierLevels(oldestFirst.map((w) => w.userId), tierCfg);
+  const queue = [...oldestFirst].sort((a, b) => (levels.get(b.userId) ?? 0) - (levels.get(a.userId) ?? 0));
   const accounts = new Map(
     (
       await db.account.findMany({
@@ -36,7 +42,7 @@ export default async function AdminWithdrawals() {
       <p className="text-sm text-muted">
         {queue.length} pending. The amount (plus fee) is already held from the customer&apos;s balance. Approving keeps
         it deducted and shows the withdrawal as successful; rejecting returns it in full and shows it as failed. You
-        can&apos;t decide on your own withdrawal.
+        can&apos;t decide on your own withdrawal. Higher tiers are listed first (tier benefit), then oldest first.
       </p>
       {queue.length === 0 && <p className="glass rounded-2xl p-5 text-sm text-muted">No pending withdrawals.</p>}
       <div className="space-y-3">
@@ -78,6 +84,7 @@ export default async function AdminWithdrawals() {
             <section key={w.id} className="glass rounded-2xl p-4 text-sm">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="rounded bg-warn/15 px-2 py-0.5 text-xs font-bold text-warn">PENDING</span>
+                <TierBadge level={levels.get(w.userId) ?? 0} name={tierCfg.levels[levels.get(w.userId) ?? 0].name} />
                 <span className="tabular text-base font-semibold">
                   {qty(w.amount)} {w.assetCode}
                 </span>

@@ -12,7 +12,8 @@ import type { Prisma, Role, User } from "@/generated/prisma/client";
  *   SUPPORT     - look up users and transactions (incl. simulated trading activity)
  *   COMPLIANCE  - + KYC review, deposit/withdrawal queues, suspensions, audit log
  *   ADMIN       - + settings, coins, content, testimonials, balance adjustments,
- *                 simulated-trading configuration and simulated balance adjustments
+ *                 simulated-trading configuration and simulated balance adjustments,
+ *                 referral program, tiers and leaderboard
  *   SUPER_ADMIN - + manage staff roles
  *
  * Staff must have two-factor authentication enabled to enter the admin area.
@@ -36,6 +37,8 @@ export const PERMISSIONS = {
   "trading.view": ["SUPPORT", "COMPLIANCE", "ADMIN", "SUPER_ADMIN"],
   "trading.manage": ["ADMIN", "SUPER_ADMIN"],
   "trading.adjust": ["ADMIN", "SUPER_ADMIN"],
+  // Referral program, account tiers and the leaderboard (Admin -> Referrals & tiers).
+  "referrals.manage": ["ADMIN", "SUPER_ADMIN"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
